@@ -1,5 +1,6 @@
 services:
   belgipress:
+    image: ghcr.io/zarevskaya/belgipress:latest
     build: .
     container_name: belgipress
     restart: unless-stopped

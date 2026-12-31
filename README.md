@@ -63,12 +63,18 @@ Ouvrez ensuite :
 
 ## Mettre à jour BelgiPress
 
-Vos données (`data/`, `uploads/`) et votre configuration (`.env`) sont ignorées par Git et montées en volumes locaux : elles ne sont jamais écrasées lors d'une mise à jour.
+Vos données (`data/`, `uploads/`) et votre configuration (`.env`) sont montées en volumes locaux : elles ne sont jamais écrasées lors d'une mise à jour.
 
+**Via l'image pré-construite GHCR (le plus rapide) :**
 ```bash
 cd belgipress
-git pull
-docker compose up -d --build
+docker compose pull && docker compose up -d
+```
+
+**Ou depuis les sources Git :**
+```bash
+cd belgipress
+git pull && docker compose up -d --build
 ```
 
 ---

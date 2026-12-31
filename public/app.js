@@ -28,6 +28,35 @@ let siteData = { settings: {}, tags: [], pages: [] };
 let searchTimeout = null;
 let scrollSpyCleanup = null;
 let carouselCleanup = null;
+let pendingScrollRestore = false;
+
+function scrollStorageKey() {
+  return `belgipress.scroll.${window.location.pathname}${window.location.search}`;
+}
+
+function saveCurrentScroll() {
+  try {
+    sessionStorage.setItem(scrollStorageKey(), String(Math.round(window.scrollY || 0)));
+  } catch {}
+}
+
+function restoreSavedScroll() {
+  let saved = 0;
+  try {
+    saved = parseInt(sessionStorage.getItem(scrollStorageKey()) || '0', 10) || 0;
+  } catch { saved = 0; }
+  if (saved <= 0) return;
+  const apply = () => window.scrollTo({ top: saved, behavior: 'instant' });
+  requestAnimationFrame(() => {
+    apply();
+    setTimeout(apply, 120);
+    setTimeout(apply, 350);
+  });
+}
+
+if ('scrollRestoration' in history) {
+  history.scrollRestoration = 'manual';
+}
 
 async function copyTextToClipboard(text) {
   if (navigator.clipboard && window.isSecureContext) {
@@ -1622,7 +1651,11 @@ function renderArticleView({ post, prev = null, next = null, related = [], isPre
     });
   });
 
-  window.scrollTo({ top: 0, behavior: 'instant' });
+  if (pendingScrollRestore) {
+    restoreSavedScroll();
+  } else {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
 }
 
 function renderPreview() {
@@ -1783,7 +1816,8 @@ cmdPalette?.addEventListener('click', (e) => {
   if (e.target === cmdPalette) closeCmdPalette();
 });
 
-async function router() {
+async function router({ restoreScroll = false } = {}) {
+  pendingScrollRestore = Boolean(restoreScroll);
   mobileNavDrawer.classList.add('hidden');
   const rawPath = window.location.pathname;
   const clean = rawPath.replace(/\/+$/, '') || '/';
@@ -1804,6 +1838,13 @@ async function router() {
   } else {
     await renderPost(decodeURIComponent(clean.slice(1)));
   }
+
+  if (pendingScrollRestore) {
+    restoreSavedScroll();
+    pendingScrollRestore = false;
+  } else if (clean === '/' || clean.startsWith('/tag')) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
 }
 
 // Global UI Listeners
@@ -1814,8 +1855,9 @@ document.addEventListener('click', (e) => {
   if (!href || href.startsWith('#') || href.startsWith('http') || href.startsWith('mailto:') || href.startsWith('/admin') || href.startsWith('/rss.xml') || href.startsWith('/content/') || href.startsWith('/uploads/')) return;
   if (a.target === '_blank') return;
   e.preventDefault();
+  saveCurrentScroll();
   history.pushState(null, '', href);
-  router();
+  router({ restoreScroll: false });
 });
 
 mobileMenuBtn?.addEventListener('click', () => {
@@ -1842,6 +1884,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+let scrollSaveRaf = 0;
 window.addEventListener('scroll', () => {
   const scrollTop = window.scrollY;
   backToTopBtn.classList.toggle('hidden', scrollTop < 420);
@@ -1851,7 +1894,15 @@ window.addEventListener('scroll', () => {
     const pct = docHeight > 0 ? Math.min(100, Math.max(0, (scrollTop / docHeight) * 100)) : 0;
     progressBar.style.width = `${pct}%`;
   }
+  if (!scrollSaveRaf) {
+    scrollSaveRaf = requestAnimationFrame(() => {
+      scrollSaveRaf = 0;
+      if (!pendingScrollRestore) saveCurrentScroll();
+    });
+  }
 }, { passive: true });
+
+window.addEventListener('pagehide', saveCurrentScroll);
 
 backToTopBtn?.addEventListener('click', () => {
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1862,11 +1913,11 @@ window.addEventListener('popstate', () => {
     closeCmdPalette({ fromPopState: true });
     return;
   }
-  router();
+  router({ restoreScroll: true });
 });
 
 (async () => {
   await loadSite();
-  await router();
+  await router({ restoreScroll: true });
   window.GPTheme.apply();
 })();
