@@ -535,11 +535,14 @@ async function renderHome(params = {}) {
     const limit = Number(s.posts_per_page || 12);
     const homeLayout = s.home_layout === 'list' ? 'list' : 'grid';
     const isSpotlight = page === 1 && !tag && !q;
-    const carouselOn = s.carousel_enabled !== 'false';
+    const activePreset = window.GPTheme.resolvePreset(activeTheme, s.theme_presets, s);
+    const carouselOn = activePreset.carousel_enabled !== undefined
+      ? Boolean(activePreset.carousel_enabled)
+      : s.carousel_enabled !== 'false';
     const carouselCount = Math.max(2, Math.min(10, Number(s.carousel_count || 5)));
 
-    const fetchLimit = (isSpotlight && homeLayout === 'grid')
-      ? Math.min(50, limit + (carouselOn ? carouselCount : 1))
+    const fetchLimit = isSpotlight
+      ? Math.min(50, limit + (carouselOn ? carouselCount : (homeLayout === 'grid' ? 1 : 0)))
       : limit;
     const qs = new URLSearchParams({ page: String(page), limit: String(fetchLimit) });
     if (tag) qs.set('tag', tag);
@@ -547,7 +550,7 @@ async function renderHome(params = {}) {
 
     const [data, featData] = await Promise.all([
       fetchJson(`/api/public/posts?${qs.toString()}`),
-      isSpotlight && homeLayout === 'grid' && carouselOn
+      isSpotlight && carouselOn
         ? fetchJson(`/api/public/posts?featured=1&limit=${carouselCount}`)
         : Promise.resolve({ posts: [] })
     ]);
@@ -555,18 +558,20 @@ async function renderHome(params = {}) {
 
     const allPosts = data.posts || [];
     const featuredList = featData.posts || [];
-    const useCarousel = isSpotlight && homeLayout === 'grid' && carouselOn && featuredList.length >= 2;
+    const useCarousel = isSpotlight && carouselOn && featuredList.length >= 2;
     const useListLayout = homeLayout === 'list';
     const singleFeatured = !useCarousel && !useListLayout && isSpotlight
       ? (featuredList[0] || allPosts[0] || null)
       : null;
 
-    let gridPosts = allPosts;
+    let displayPosts = allPosts;
     if (useCarousel) {
       const carIds = new Set(featuredList.map(p => p.id));
-      gridPosts = allPosts.filter(p => !carIds.has(p.id)).slice(0, limit);
+      displayPosts = allPosts.filter(p => !carIds.has(p.id)).slice(0, limit);
     } else if (singleFeatured) {
-      gridPosts = allPosts.filter(p => p.id !== singleFeatured.id).slice(0, limit);
+      displayPosts = allPosts.filter(p => p.id !== singleFeatured.id).slice(0, limit);
+    } else {
+      displayPosts = allPosts.slice(0, limit);
     }
 
     let bodyHtml = '';
@@ -580,12 +585,13 @@ async function renderHome(params = {}) {
       `;
     } else if (useListLayout) {
       bodyHtml = `
+        ${useCarousel ? renderFeaturedCarouselHtml(featuredList, s) : ''}
         <div class="posts-list-wrap">
           <div class="section-heading">
             <span>${q ? `Résultats pour « ${esc(q)} »` : (activeTagObj ? `Articles dans ${esc(activeTagObj.name)}` : 'Derniers articles')}</span>
             ${buildTagFilterDropdown(data.pagination.total)}
           </div>
-          <div class="posts-list">${allPosts.map(renderPostListCard).join('')}</div>
+          <div class="posts-list">${displayPosts.map(renderPostListCard).join('')}</div>
           ${buildPagination(data.pagination)}
         </div>
       `;
@@ -596,7 +602,7 @@ async function renderHome(params = {}) {
           <span>${q ? `Résultats pour « ${esc(q)} »` : (activeTagObj ? `Articles dans ${esc(activeTagObj.name)}` : 'Derniers articles')}</span>
           ${buildTagFilterDropdown(data.pagination.total)}
         </div>
-        <div class="posts-grid">${gridPosts.map(renderPostCard).join('')}</div>
+        <div class="posts-grid">${displayPosts.map(renderPostCard).join('')}</div>
         ${buildPagination(data.pagination)}
       `;
     }

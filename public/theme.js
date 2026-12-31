@@ -17,7 +17,8 @@
       radius: '16',
       hero_bg: 'glow',
       header_style: 'glass',
-      reading_width: 'balanced'
+      reading_width: 'balanced',
+      carousel_enabled: true
     },
     cyber: {
       accent: 'cyber',
@@ -33,7 +34,8 @@
       radius: '16',
       hero_bg: 'grid',
       header_style: 'glass',
-      reading_width: 'balanced'
+      reading_width: 'balanced',
+      carousel_enabled: true
     },
     minimal: {
       accent: 'sky',
@@ -49,7 +51,8 @@
       radius: '20',
       hero_bg: 'solid',
       header_style: 'glass',
-      reading_width: 'balanced'
+      reading_width: 'balanced',
+      carousel_enabled: true
     }
   };
 

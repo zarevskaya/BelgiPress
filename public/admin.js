@@ -1415,7 +1415,6 @@ async function renderSettings(main) {
   const cyberSymbolVal = settings.cyber_symbol ?? '$';
   const cyberCmdVal = settings.cyber_cmd ?? 'docker compose up -d';
 
-  const carouselEnabled = settings.carousel_enabled !== 'false';
   const carouselCount = settings.carousel_count || '5';
   const carouselAutoplay = settings.carousel_autoplay !== 'false';
   const carouselInterval = settings.carousel_interval || '5';
@@ -1462,6 +1461,9 @@ async function renderSettings(main) {
   const allPresets = window.GPTheme.parsePresets(settings.theme_presets);
   const activePreset = window.GPTheme.resolvePreset(activeSiteTheme, allPresets, settings);
   const activeThemeMeta = themes.find(t => t.id === activeSiteTheme) || themes[0];
+  const carouselEnabled = activePreset.carousel_enabled !== undefined
+    ? Boolean(activePreset.carousel_enabled)
+    : settings.carousel_enabled !== 'false';
 
   const accentSwatches = [
     { id: 'cyber', label: 'Vert Cyber', color: '#00ff88' },
@@ -1789,11 +1791,11 @@ async function renderSettings(main) {
         <form id="carouselSettingsForm" class="cyber-bg-section form-grid" style="margin-top:8px;padding-top:18px;border-top:1px solid var(--border);">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
             <div>
-              <h3 style="margin:0;font-size:15px;">Carrousel « À la une » (Articles mis en avant)</h3>
-              <p class="muted" style="margin:3px 0 0;font-size:13px;">Affiche uniquement vos articles cochés <strong>« Mettre en avant (À la une) »</strong> dans la disposition Grille.</p>
+              <h3 style="margin:0;font-size:15px;">Carrousel « À la une » — <span style="color:var(--text);">${esc(activeThemeMeta.name)}</span></h3>
+              <p class="muted" style="margin:3px 0 0;font-size:13px;">Activable indépendamment par thème, compatible <strong>Grille</strong> et <strong>Liste Éditoriale</strong>.</p>
             </div>
             <label style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;cursor:pointer;">
-              <input type="checkbox" id="carEnabled" ${carouselEnabled ? 'checked' : ''}> Activer le carrousel
+              <input type="checkbox" id="carEnabled" ${carouselEnabled ? 'checked' : ''}> Activer sur ${esc(activeThemeMeta.name)}
             </label>
           </div>
 
@@ -2177,11 +2179,17 @@ async function renderSettings(main) {
 
   document.getElementById('carouselSettingsForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const enabled = document.getElementById('carEnabled').checked;
+    const nextPresets = {
+      ...allPresets,
+      [activeSiteTheme]: { ...activePreset, carousel_enabled: enabled }
+    };
     try {
       await api('/api/admin/settings', {
         method: 'PUT',
         body: JSON.stringify({
-          carousel_enabled: document.getElementById('carEnabled').checked ? 'true' : 'false',
+          theme_presets: JSON.stringify(nextPresets),
+          carousel_enabled: enabled ? 'true' : 'false',
           carousel_count: document.getElementById('carCount').value,
           carousel_transition: document.getElementById('carTransition').value,
           carousel_interval: document.getElementById('carInterval').value,
@@ -2191,7 +2199,7 @@ async function renderSettings(main) {
           carousel_pause_hover: document.getElementById('carPauseHover').checked ? 'true' : 'false'
         })
       });
-      showToast('Options du carrousel enregistrées !');
+      showToast(`Options du carrousel enregistrées pour ${activeThemeMeta.name} !`);
     } catch (err) {
       showToast(err.message, 'error');
     }

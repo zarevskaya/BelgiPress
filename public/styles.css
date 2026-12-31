@@ -5061,3 +5061,46 @@ html[data-site-theme][data-reading-width="wide"] .article-layout.no-toc {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ==================== CAROUSEL MOBILE SINGLE-FRAME FIX ==================== */
+.gp-car-viewport {
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+.gp-car-slide {
+  display: flex;
+}
+.gp-car-card {
+  width: 100%;
+  height: 100%;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+html[data-card-border="floating"] .gp-car-viewport {
+  border-radius: var(--radius);
+  border: 0;
+  box-shadow: var(--float-shadow);
+}
+html[data-card-border="floating"] .gp-car-card,
+html[data-card-border="floating"] .gp-car-card:hover {
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+html:not([data-card-border="floating"]) .gp-car-viewport {
+  border: 1px solid var(--border);
+}
+html:not([data-card-border="floating"]) .gp-car-card {
+  border: 0 !important;
+}
+@media (max-width: 760px) {
+  .gp-car-viewport,
+  html[data-card-border="floating"] .gp-car-viewport {
+    border-radius: 16px;
+  }
+  .gp-car-card {
+    border-radius: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+}
