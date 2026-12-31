@@ -14,7 +14,10 @@ Blog et CMS autonome léger (**Node.js + SQLite**), conçu pour remplacer ou mig
   - Blocs de code avec auto-détection du langage, coloration syntaxique, barre compacte pour commandes 1 ligne et copie en un clic.
   - **SEO intégré** : pré-rendu SSR léger, OpenGraph, JSON-LD, `robots.txt`, sitemaps XML et flux `/rss.xml` complet.
 - **Administration** :
-  - Tableau de bord avec compteur de vues local sans cookies, éditeur visuel & HTML avec autosave local, champs SEO, publication programmée, médiathèque avec optimisation WebP automatique, éditeur de navigation et gestionnaire de redirections `301`/`302`.
+  - Tableau de bord avec compteur de vues local sans cookies, éditeur visuel & HTML avec autosave local, champs SEO, publication programmée, éditeur de navigation et gestionnaire de redirections `301`/`302`.
+- **Optimisation automatique des images** :
+  - À chaque upload **PNG / JPEG** (jusqu'à 25 Mo), `sharp` corrige l'orientation EXIF, redimensionne à **1600 px max**, convertit en **WebP léger (qualité 84)** et **supprime automatiquement le fichier original lourd**.
+  - Résolution transparente des anciennes URLs Ghost (`.png`/`.jpg` et `/size/wXXX/`) vers leur version `.webp`, plus un script d'optimisation en masse (`scripts/optimize-images.js`) pour compresser une médiathèque existante.
 - **Sécurité** :
   - Authentification **2FA TOTP** avec codes de récupération, rate limiting anti-bruteforce, chemin d'admin personnalisable (`ADMIN_PATH`), verrouillage de domaine (`SITE_URL` / `ENFORCE_SITE_URL`), protection anti-CSRF, filtrage strict des uploads et conteneur Docker durci (`no-new-privileges`, `cap_drop: ALL`).
 
