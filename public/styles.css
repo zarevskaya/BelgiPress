@@ -4821,3 +4821,136 @@ html[data-code-style="minimal"] .article-content .code-block-wrap pre {
 @media (max-width: 640px) {
   .code-wrap-btn span { display: none; }
 }
+
+/* ==================== SOBER MONOCHROME ADMIN THEME (LINEAR / GHOST STYLE) ==================== */
+html[data-admin="1"],
+html[data-admin="1"][data-mode="dark"] {
+  --bg: #0e1013;
+  --bg-elevated: #13161a;
+  --surface: #16191e;
+  --surface-hover: #1d2128;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #eceef2;
+  --text-muted: #98a0ad;
+  --text-faint: #67707d;
+  --accent: #eceef2;
+  --accent-hover: #ffffff;
+  --accent-soft: rgba(255, 255, 255, 0.075);
+  --accent-ink: #111317;
+  --success: #86b89a;
+  --success-soft: rgba(134, 184, 154, 0.11);
+  --warning: #cfa86e;
+  --warning-soft: rgba(207, 168, 110, 0.11);
+  --danger: #d47a7a;
+  --danger-soft: rgba(212, 122, 122, 0.1);
+}
+
+html[data-admin="1"][data-mode="light"] {
+  --bg: #f6f7f8;
+  --bg-elevated: #ffffff;
+  --surface: #ffffff;
+  --surface-hover: #f1f3f5;
+  --border: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --text: #16181d;
+  --text-muted: #5c6470;
+  --text-faint: #8b93a0;
+  --accent: #181a1f;
+  --accent-hover: #2c303a;
+  --accent-soft: rgba(15, 23, 42, 0.06);
+  --accent-ink: #ffffff;
+  --success: #2f6f4e;
+  --success-soft: rgba(47, 111, 78, 0.09);
+  --warning: #92621a;
+  --warning-soft: rgba(146, 98, 26, 0.09);
+  --danger: #a83c3c;
+  --danger-soft: rgba(168, 60, 60, 0.08);
+}
+
+html[data-admin="1"] .admin-sidebar {
+  background: var(--bg-elevated);
+  border-right: 1px solid var(--border);
+}
+
+html[data-admin="1"] .admin-nav-btn {
+  position: relative;
+  color: var(--text-muted);
+  transition: background 0.14s, color 0.14s;
+}
+html[data-admin="1"] .admin-nav-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+html[data-admin="1"] .admin-nav-btn.active {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+html[data-admin="1"] .admin-nav-btn.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 2.5px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+html[data-admin="1"] .btn-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 1px solid transparent;
+  font-weight: 600;
+}
+html[data-admin="1"] .btn-primary:hover {
+  background: var(--accent-hover);
+}
+
+html[data-admin="1"] .btn-danger {
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid var(--border);
+}
+html[data-admin="1"] .btn-danger:hover {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+
+html[data-admin="1"] .badge-success,
+html[data-admin="1"] .badge-warning,
+html[data-admin="1"] .badge-accent,
+html[data-admin="1"] .badge-danger {
+  border: 1px solid var(--border);
+  font-weight: 500;
+}
+
+html[data-admin="1"] .input:focus,
+html[data-admin="1"] .select:focus,
+html[data-admin="1"] .textarea:focus {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: none;
+}
+
+html[data-admin="1"] input[type="checkbox"] {
+  accent-color: var(--text-muted);
+}
+
+html[data-admin="1"] .star-btn.is-featured {
+  color: var(--warning);
+}
+
+html[data-admin="1"] .theme-option.active,
+html[data-admin="1"] .layout-option.active,
+html[data-admin="1"] .preset-pill-btn.active,
+html[data-admin="1"] .accent-swatch-btn.active {
+  border-color: var(--border-strong);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+html[data-admin="1"] .toast-success {
+  border-color: var(--border-strong);
+}

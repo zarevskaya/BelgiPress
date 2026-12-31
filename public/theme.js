@@ -143,7 +143,7 @@
       if (accent === 'custom') applyCustomAccentVars(root, customAccent);
       else clearCustomAccentVars(root);
     } else {
-      root.setAttribute('data-accent', p.adminAccent || 'violet');
+      root.setAttribute('data-accent', 'neutral');
       root.style.removeProperty('--article-sheet-custom');
       clearCustomAccentVars(root);
     }
@@ -162,7 +162,9 @@
       metaTheme.name = 'theme-color';
       document.head.appendChild(metaTheme);
     }
-    if (!isAdmin && siteTheme === 'cyber') {
+    if (isAdmin) {
+      metaTheme.content = effective === 'light' ? '#f6f7f8' : '#0e1013';
+    } else if (siteTheme === 'cyber') {
       metaTheme.content = effective === 'light' ? '#f2f7f4' : '#050a08';
     } else if (!isAdmin && siteTheme === 'minimal') {
       metaTheme.content = effective === 'light' ? '#f7f6f3' : '#111214';

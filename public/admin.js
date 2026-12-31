@@ -1766,27 +1766,14 @@ async function renderSettings(main) {
       </div>
 
       <div class="card form-grid">
-        <h2 style="margin:0;font-size:17px;">Apparence</h2>
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="uiMode">Mode d'affichage</label>
-            <select id="uiMode" class="select">
-              <option value="auto" ${(prefs.mode || 'auto') === 'auto' ? 'selected' : ''}>Auto (système)</option>
-              <option value="dark" ${prefs.mode === 'dark' ? 'selected' : ''}>Sombre</option>
-              <option value="light" ${prefs.mode === 'light' ? 'selected' : ''}>Clair</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="uiAccent">Couleur d'accent</label>
-            <select id="uiAccent" class="select">
-              <option value="violet" ${(prefs.accent || settings.accent_color || 'violet') === 'violet' ? 'selected' : ''}>Violet</option>
-              <option value="indigo" ${(prefs.accent || settings.accent_color) === 'indigo' ? 'selected' : ''}>Indigo</option>
-              <option value="sky" ${(prefs.accent || settings.accent_color) === 'sky' ? 'selected' : ''}>Sky</option>
-              <option value="emerald" ${(prefs.accent || settings.accent_color) === 'emerald' ? 'selected' : ''}>Emerald</option>
-              <option value="amber" ${(prefs.accent || settings.accent_color) === 'amber' ? 'selected' : ''}>Amber</option>
-              <option value="rose" ${(prefs.accent || settings.accent_color) === 'rose' ? 'selected' : ''}>Rose</option>
-            </select>
-          </div>
+        <h2 style="margin:0;font-size:17px;">Apparence de l'administration</h2>
+        <div class="form-group" style="max-width:320px;">
+          <label for="uiMode">Mode d'affichage</label>
+          <select id="uiMode" class="select">
+            <option value="auto" ${(prefs.mode || 'auto') === 'auto' ? 'selected' : ''}>Auto (système)</option>
+            <option value="dark" ${prefs.mode === 'dark' ? 'selected' : ''}>Sombre</option>
+            <option value="light" ${prefs.mode === 'light' ? 'selected' : ''}>Clair</option>
+          </select>
         </div>
       </div>
 
@@ -2089,8 +2076,7 @@ async function renderSettings(main) {
           title: document.getElementById('setTitle').value,
           description: document.getElementById('setDesc').value,
           logo: document.getElementById('setLogo').value,
-          posts_per_page: document.getElementById('setPerPage').value,
-          accent_color: document.getElementById('uiAccent').value
+          posts_per_page: document.getElementById('setPerPage').value
         })
       });
       showToast('Paramètres enregistrés.');
@@ -2181,9 +2167,6 @@ async function renderSettings(main) {
 
   document.getElementById('uiMode').addEventListener('change', (e) => {
     window.GPTheme.set({ mode: e.target.value });
-  });
-  document.getElementById('uiAccent').addEventListener('change', (e) => {
-    window.GPTheme.set({ accent: e.target.value });
   });
 
   document.getElementById('codeInjectionForm').addEventListener('submit', async (e) => {
