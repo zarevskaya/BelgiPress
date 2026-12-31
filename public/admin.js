@@ -1519,6 +1519,17 @@ async function renderSettings(main) {
     { id: 'wide', label: 'Large' }
   ];
 
+  const pageBgChoices = [
+    { id: 'solid', name: 'Uni (sans motif)' },
+    { id: 'noise', name: 'Grain mat' },
+    { id: 'dots', name: 'Points Radar' },
+    { id: 'grid', name: 'Grille / Carreaux' },
+    { id: 'scanlines', name: 'Scanlines CRT' },
+    { id: 'circuit', name: 'Circuit PCB' },
+    { id: 'hex', name: 'Hexagones' },
+    { id: 'matrix', name: 'Matrix 01' }
+  ];
+
   main.innerHTML = `
     <div class="admin-topbar">
       <h1>Paramètres</h1>
@@ -1746,6 +1757,15 @@ async function renderSettings(main) {
             <div class="preset-pill-row">
               ${cyberBgs.map(bg => `
                 <button type="button" class="preset-pill-btn ${activePreset.hero_bg === bg.id ? 'active' : ''}" data-preset-hero-bg="${bg.id}" title="${esc(bg.desc)}">${esc(bg.name)}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Texture de fond de la page (sous le header / corps du site)</label>
+            <div class="preset-pill-row">
+              ${pageBgChoices.map(bg => `
+                <button type="button" class="preset-pill-btn ${(activePreset.page_bg || 'solid') === bg.id ? 'active' : ''}" data-preset-page-bg="${bg.id}">${esc(bg.name)}</button>
               `).join('')}
             </div>
           </div>
@@ -2007,6 +2027,7 @@ async function renderSettings(main) {
         radius: merged.radius,
         heroBg: merged.hero_bg,
         cyberBg: merged.hero_bg,
+        pageBg: merged.page_bg,
         headerStyle: merged.header_style,
         readingWidth: merged.reading_width
       });
@@ -2107,6 +2128,13 @@ async function renderSettings(main) {
     btn.addEventListener('click', () => {
       const rw = readingWidths.find(x => x.id === btn.dataset.presetReadingWidth);
       saveActivePreset({ reading_width: btn.dataset.presetReadingWidth }, `Largeur de lecture « ${rw?.label || btn.dataset.presetReadingWidth} » appliquée.`);
+    });
+  });
+
+  main.querySelectorAll('[data-preset-page-bg]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const bg = pageBgChoices.find(x => x.id === btn.dataset.presetPageBg);
+      saveActivePreset({ page_bg: btn.dataset.presetPageBg }, `Texture de page « ${bg?.name || btn.dataset.presetPageBg} » appliquée à ${activeThemeMeta.name}.`);
     });
   });
 

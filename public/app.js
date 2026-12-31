@@ -169,6 +169,7 @@ async function loadSite() {
     radius: preset.radius,
     heroBg: preset.hero_bg,
     cyberBg: preset.hero_bg,
+    pageBg: preset.page_bg,
     headerStyle: preset.header_style,
     readingWidth: preset.reading_width
   });

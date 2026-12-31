@@ -16,6 +16,7 @@
       code_lines: true,
       radius: '16',
       hero_bg: 'glow',
+      page_bg: 'solid',
       header_style: 'glass',
       reading_width: 'balanced',
       carousel_enabled: true
@@ -33,6 +34,7 @@
       code_lines: true,
       radius: '16',
       hero_bg: 'grid',
+      page_bg: 'grid',
       header_style: 'glass',
       reading_width: 'balanced',
       carousel_enabled: true
@@ -50,6 +52,7 @@
       code_lines: false,
       radius: '20',
       hero_bg: 'solid',
+      page_bg: 'solid',
       header_style: 'glass',
       reading_width: 'balanced',
       carousel_enabled: true
@@ -144,6 +147,7 @@
       const codeLines = p.codeLines === undefined ? def.code_lines : Boolean(p.codeLines);
       const radius = p.radius || def.radius;
       const heroBg = p.heroBg || p.cyberBg || def.hero_bg;
+      const pageBg = p.pageBg || def.page_bg || 'solid';
       const headerStyle = p.headerStyle || def.header_style || 'glass';
       const readingWidth = p.readingWidth || def.reading_width || 'balanced';
 
@@ -157,6 +161,7 @@
       root.setAttribute('data-radius', String(radius));
       root.setAttribute('data-hero-bg', heroBg);
       root.setAttribute('data-cyber-bg', heroBg);
+      root.setAttribute('data-page-bg', pageBg);
       root.setAttribute('data-header-style', headerStyle);
       root.setAttribute('data-reading-width', readingWidth);
 

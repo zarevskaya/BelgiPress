@@ -1401,18 +1401,7 @@ html[data-site-theme="cyber"][data-mode="light"] {
   --accent-ink: #ffffff;
 }
 
-html[data-site-theme="cyber"] body {
-  background-image:
-    linear-gradient(rgba(0, 255, 136, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 255, 136, 0.035) 1px, transparent 1px);
-  background-size: 28px 28px;
-}
-html[data-site-theme="cyber"][data-mode="light"] body {
-  background-image:
-    linear-gradient(rgba(4, 120, 87, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(4, 120, 87, 0.05) 1px, transparent 1px);
-  background-size: 28px 28px;
-}
+/* Cyber body background is now controlled by data-page-bg below (no longer forced to grid) */
 
 html[data-site-theme="cyber"] .reading-progress {
   box-shadow: 0 0 10px var(--accent);
@@ -2027,67 +2016,65 @@ html[data-site-theme="bento"] .article-meta {
 .gp-emoji-item.active .gp-emoji-name { color: var(--accent); }
 
 
-/* ==================== CYBER TERMINAL BACKGROUND PATTERNS (6 STYLES) ==================== */
-/* 1. Grid (default) is already set on html[data-site-theme="cyber"] body */
-
-/* 2. Dots (Points Radar) */
-html[data-site-theme="cyber"][data-cyber-bg="dots"] body {
-  background-image: radial-gradient(rgba(0, 255, 136, 0.16) 1.25px, transparent 1.25px);
-  background-size: 22px 22px;
-}
-html[data-site-theme="cyber"][data-mode="light"][data-cyber-bg="dots"] body {
-  background-image: radial-gradient(rgba(4, 120, 87, 0.18) 1.25px, transparent 1.25px);
-  background-size: 22px 22px;
+/* ==================== PAGE BODY BACKGROUND PATTERNS (ALL THEMES, CONTROLLED BY data-page-bg) ==================== */
+html[data-site-theme][data-page-bg="solid"] body {
+  background-image: none;
 }
 
-/* 3. Circuit PCB */
-html[data-site-theme="cyber"][data-cyber-bg="circuit"] body {
+html[data-site-theme][data-page-bg="grid"] body {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--accent) 6%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--accent) 6%, transparent) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+html[data-site-theme][data-page-bg="dots"] body {
+  background-image: radial-gradient(color-mix(in srgb, var(--accent) 18%, transparent) 1.25px, transparent 1.25px);
+  background-size: 22px 22px;
+}
+
+html[data-site-theme][data-page-bg="noise"] body {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 0);
+  background-size: 6px 6px;
+}
+html[data-site-theme][data-mode="light"][data-page-bg="noise"] body {
+  background-image: radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 0);
+}
+
+html[data-site-theme][data-page-bg="circuit"] body {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%2300ff88' stroke-opacity='0.09' stroke-width='1.2'%3E%3Cpath d='M0 20h30l12 12h28M70 32v28l12 12h38M20 120V86l14-14h24M96 0v26l-10 10'/%3E%3Ccircle cx='30' cy='20' r='2.5' fill='%2300ff88' fill-opacity='0.14'/%3E%3Ccircle cx='70' cy='32' r='2.5' fill='%2300ff88' fill-opacity='0.14'/%3E%3Ccircle cx='58' cy='72' r='2.5' fill='%2300ff88' fill-opacity='0.14'/%3E%3Ccircle cx='86' cy='36' r='2.5' fill='%2300ff88' fill-opacity='0.14'/%3E%3C/g%3E%3C/svg%3E");
   background-size: 120px 120px;
 }
-html[data-site-theme="cyber"][data-mode="light"][data-cyber-bg="circuit"] body {
+html[data-site-theme][data-mode="light"][data-page-bg="circuit"] body {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%23047857' stroke-opacity='0.11' stroke-width='1.2'%3E%3Cpath d='M0 20h30l12 12h28M70 32v28l12 12h38M20 120V86l14-14h24M96 0v26l-10 10'/%3E%3Ccircle cx='30' cy='20' r='2.5' fill='%23047857' fill-opacity='0.16'/%3E%3Ccircle cx='70' cy='32' r='2.5' fill='%23047857' fill-opacity='0.16'/%3E%3Ccircle cx='58' cy='72' r='2.5' fill='%23047857' fill-opacity='0.16'/%3E%3Ccircle cx='86' cy='36' r='2.5' fill='%23047857' fill-opacity='0.16'/%3E%3C/g%3E%3C/svg%3E");
   background-size: 120px 120px;
 }
 
-/* 4. Hexagons Cyber */
-html[data-site-theme="cyber"][data-cyber-bg="hex"] body {
+html[data-site-theme][data-page-bg="hex"] body {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='96' viewBox='0 0 56 96'%3E%3Cpath d='M28 0L56 16v32L28 64 0 48V16zM28 64v32M0 80l28 16 28-16' fill='none' stroke='%2300ff88' stroke-opacity='0.08' stroke-width='1'/%3E%3C/svg%3E");
   background-size: 56px 96px;
 }
-html[data-site-theme="cyber"][data-mode="light"][data-cyber-bg="hex"] body {
+html[data-site-theme][data-mode="light"][data-page-bg="hex"] body {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='96' viewBox='0 0 56 96'%3E%3Cpath d='M28 0L56 16v32L28 64 0 48V16zM28 64v32M0 80l28 16 28-16' fill='none' stroke='%23047857' stroke-opacity='0.09' stroke-width='1'/%3E%3C/svg%3E");
   background-size: 56px 96px;
 }
 
-/* 5. Scanlines CRT */
-html[data-site-theme="cyber"][data-cyber-bg="scanlines"] body {
+html[data-site-theme][data-page-bg="scanlines"] body {
   background-image: repeating-linear-gradient(
     0deg,
-    rgba(0, 255, 136, 0.045) 0px,
-    rgba(0, 255, 136, 0.045) 1px,
-    transparent 1px,
-    transparent 4px
-  );
-  background-size: auto;
-}
-html[data-site-theme="cyber"][data-mode="light"][data-cyber-bg="scanlines"] body {
-  background-image: repeating-linear-gradient(
-    0deg,
-    rgba(4, 120, 87, 0.05) 0px,
-    rgba(4, 120, 87, 0.05) 1px,
+    color-mix(in srgb, var(--accent) 5%, transparent) 0px,
+    color-mix(in srgb, var(--accent) 5%, transparent) 1px,
     transparent 1px,
     transparent 4px
   );
   background-size: auto;
 }
 
-/* 6. Matrix Binary Watermark */
-html[data-site-theme="cyber"][data-cyber-bg="matrix"] body {
+html[data-site-theme][data-page-bg="matrix"] body {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cg font-family='monospace' font-size='11' fill='%2300ff88' fill-opacity='0.085'%3E%3Ctext x='10' y='20'%3E01%3C/text%3E%3Ctext x='10' y='44'%3E10%3C/text%3E%3Ctext x='10' y='92'%3E00%3C/text%3E%3Ctext x='48' y='32'%3E11%3C/text%3E%3Ctext x='48' y='68'%3E01%3C/text%3E%3Ctext x='48' y='118'%3E10%3C/text%3E%3Ctext x='88' y='16'%3E10%3C/text%3E%3Ctext x='88' y='56'%3E01%3C/text%3E%3Ctext x='88' y='104'%3E11%3C/text%3E%3Ctext x='118' y='40'%3E00%3C/text%3E%3Ctext x='118' y='84'%3E01%3C/text%3E%3Ctext x='118' y='128'%3E10%3C/text%3E%3C/g%3E%3C/svg%3E");
   background-size: 140px 140px;
 }
-html[data-site-theme="cyber"][data-mode="light"][data-cyber-bg="matrix"] body {
+html[data-site-theme][data-mode="light"][data-page-bg="matrix"] body {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cg font-family='monospace' font-size='11' fill='%23047857' fill-opacity='0.09'%3E%3Ctext x='10' y='20'%3E01%3C/text%3E%3Ctext x='10' y='44'%3E10%3C/text%3E%3Ctext x='10' y='92'%3E00%3C/text%3E%3Ctext x='48' y='32'%3E11%3C/text%3E%3Ctext x='48' y='68'%3E01%3C/text%3E%3Ctext x='48' y='118'%3E10%3C/text%3E%3Ctext x='88' y='16'%3E10%3C/text%3E%3Ctext x='88' y='56'%3E01%3C/text%3E%3Ctext x='88' y='104'%3E11%3C/text%3E%3Ctext x='118' y='40'%3E00%3C/text%3E%3Ctext x='118' y='84'%3E01%3C/text%3E%3Ctext x='118' y='128'%3E10%3C/text%3E%3C/g%3E%3C/svg%3E");
   background-size: 140px 140px;
 }
