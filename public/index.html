@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="fr" data-mode="dark" data-accent="violet">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0c0e14">
+  <title>BelgiPress</title>
+  <link rel="icon" type="image/png" href="/logo.png">
+  <link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="alternate" type="application/rss+xml" title="Flux RSS" href="/rss.xml">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="readingProgress" class="reading-progress" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="container site-header-inner">
+      <a href="/" class="site-brand" id="siteBrand">
+        <span class="site-brand-dot" aria-hidden="true"></span>
+        <span id="siteTitle">BelgiPress</span>
+      </a>
+
+      <nav class="site-nav" id="siteNav" aria-label="Navigation principale"></nav>
+
+      <div class="site-actions">
+        <button type="button" class="btn btn-ghost btn-sm search-trigger-btn" id="quickSearchBtn" title="Rechercher (Ctrl+K ou /)" aria-label="Rechercher">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span class="search-trigger-label">Rechercher</span>
+          <kbd class="kbd-hint">Ctrl K</kbd>
+        </button>
+        <a href="/rss.xml" class="btn btn-ghost btn-icon" title="Flux RSS" aria-label="Flux RSS" target="_blank" rel="noopener">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>
+        </a>
+        <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle onclick="window.GPTheme.toggle()"></button>
+        <button type="button" class="btn btn-ghost btn-icon mobile-menu-btn" id="mobileMenuBtn" aria-label="Menu">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="mobileNavDrawer" class="mobile-nav-drawer hidden"></div>
+  </header>
+
+  <main id="app"></main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-col footer-brand-col">
+          <div class="footer-brand" id="footerBrand">
+            <strong id="footerTitle">BelgiPress</strong>
+          </div>
+          <p class="footer-desc" id="footerDesc"></p>
+        </div>
+        <div class="footer-col">
+          <div class="footer-col-title">Catégories populaires</div>
+          <div class="footer-tags" id="footerTags"></div>
+        </div>
+        <div class="footer-col">
+          <div class="footer-col-title">Navigation</div>
+          <div class="footer-links-list" id="footerLinks">
+            <a href="/">Accueil</a>
+            <a href="/tag/">Tous les tags</a>
+            <a href="/rss.xml" target="_blank" rel="noopener">Flux RSS</a>
+          </div>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span id="footerCopy">BelgiPress · v1.0.0</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Command Palette Search Modal (Ctrl+K) -->
+  <div id="cmdPalette" class="cmd-backdrop hidden" role="dialog" aria-modal="true" aria-label="Recherche rapide">
+    <div class="cmd-modal">
+      <div class="cmd-input-row">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input type="search" id="cmdInput" class="cmd-input" placeholder="Rechercher un article, Docker, Proxmox, Linux..." autocomplete="off">
+        <button type="button" id="cmdCloseBtn" class="cmd-close-btn" aria-label="Fermer la recherche" title="Fermer (Échap)">
+          <span class="cmd-close-esc">Échap</span>
+          <span class="cmd-close-x" aria-hidden="true">×</span>
+        </button>
+      </div>
+      <div id="cmdResults" class="cmd-results"></div>
+      <div class="cmd-footer">
+        <span><kbd class="kbd-hint">↑</kbd> <kbd class="kbd-hint">↓</kbd> naviguer</span>
+        <span><kbd class="kbd-hint">Entrée</kbd> ouvrir</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image Lightbox -->
+  <div id="lightbox" class="lightbox-backdrop hidden" role="dialog" aria-modal="true" aria-label="Aperçu de l'image">
+    <button type="button" class="lightbox-close" id="lightboxClose" aria-label="Fermer">×</button>
+    <figure class="lightbox-figure">
+      <img id="lightboxImg" src="" alt="">
+      <figcaption id="lightboxCaption"></figcaption>
+    </figure>
+  </div>
+
+  <button type="button" id="backToTop" class="back-to-top hidden" aria-label="Haut de page" title="Haut de page">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg>
+  </button>
+
+  <script src="/app.js"></script>
+</body>
+</html>

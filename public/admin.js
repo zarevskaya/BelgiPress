@@ -1,0 +1,2355 @@
+const root = document.getElementById('adminRoot');
+const toastContainer = document.getElementById('toastContainer');
+
+let currentUser = null;
+let currentView = 'dashboard';
+let editingPostId = null;
+let activeEditor = null;
+let activeSaveKeyHandler = null;
+let activeBeforeUnloadHandler = null;
+let editorIsDirty = false;
+let allTags = [];
+let allAuthors = [];
+
+function esc(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatDate(iso) {
+  if (!iso) return '—';
+  try {
+    return new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
+  } catch {
+    return '—';
+  }
+}
+
+function statusBadgeHtml(status) {
+  if (status === 'published') return '<span class="badge badge-success">Publié</span>';
+  if (status === 'scheduled') return '<span class="badge badge-accent">Programmé</span>';
+  return '<span class="badge badge-warning">Brouillon</span>';
+}
+
+function toDatetimeLocal(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function openMediaPicker(onSelect) {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'gp-modal-backdrop';
+  backdrop.style.cssText = 'position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,0.68);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px;';
+  backdrop.innerHTML = `
+    <div class="card" style="width:min(820px,100%);max-height:85vh;display:flex;flex-direction:column;gap:14px;overflow:hidden;padding:20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+        <strong style="font-size:16px;">Choisir dans la médiathèque</strong>
+        <button type="button" class="btn btn-ghost btn-sm" id="mpClose">×</button>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <input type="search" id="mpSearch" class="input" placeholder="Rechercher un fichier..." style="flex:1;">
+      </div>
+      <div id="mpGrid" style="overflow-y:auto;flex:1;min-height:220px;"><p class="muted">Chargement...</p></div>
+      <div id="mpPager" style="display:flex;justify-content:space-between;align-items:center;font-size:13px;"></div>
+    </div>
+  `;
+  document.body.appendChild(backdrop);
+
+  const close = () => backdrop.remove();
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+  backdrop.querySelector('#mpClose').onclick = close;
+
+  let page = 1;
+  let timer = null;
+  async function load() {
+    const q = backdrop.querySelector('#mpSearch').value.trim();
+    const grid = backdrop.querySelector('#mpGrid');
+    const pager = backdrop.querySelector('#mpPager');
+    try {
+      const res = await api(`/api/admin/media?limit=36&page=${page}&q=${encodeURIComponent(q)}`);
+      const items = res.media || [];
+      const pag = res.pagination || { page: 1, pages: 1, total: items.length };
+      if (!items.length) {
+        grid.innerHTML = '<p class="muted" style="text-align:center;padding:32px;">Aucun média trouvé.</p>';
+      } else {
+        grid.innerHTML = `<div class="media-grid">${items.map(m => `
+          <button type="button" class="media-item" data-pick-url="${esc(m.path)}" style="cursor:pointer;text-align:left;padding:0;background:var(--surface);border:1px solid var(--border);">
+            <img src="${esc(m.path)}" alt="${esc(m.original_name || m.filename)}" loading="lazy">
+            <div class="media-item-meta">
+              <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;">${esc(m.original_name || m.filename)}</strong>
+            </div>
+          </button>
+        `).join('')}</div>`;
+        grid.querySelectorAll('[data-pick-url]').forEach(btn => {
+          btn.onclick = () => {
+            onSelect(btn.dataset.pickUrl);
+            close();
+          };
+        });
+      }
+      pager.innerHTML = `
+        <span class="muted">${pag.total} fichier(s) · Page ${pag.page}/${pag.pages}</span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-sm" id="mpPrev" ${pag.page <= 1 ? 'disabled' : ''}>← Préc.</button>
+          <button type="button" class="btn btn-sm" id="mpNext" ${pag.page >= pag.pages ? 'disabled' : ''}>Suiv. →</button>
+        </div>
+      `;
+      pager.querySelector('#mpPrev').onclick = () => { if (page > 1) { page--; load(); } };
+      pager.querySelector('#mpNext').onclick = () => { if (page < pag.pages) { page++; load(); } };
+    } catch (err) {
+      grid.innerHTML = `<p style="color:var(--danger);">${esc(err.message)}</p>`;
+    }
+  }
+  backdrop.querySelector('#mpSearch').addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { page = 1; load(); }, 220);
+  });
+  load();
+}
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  const ok = document.execCommand('copy');
+  ta.remove();
+  if (!ok) throw new Error('Copy failed');
+}
+
+function showToast(message, type = 'success') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = message;
+  toastContainer.innerHTML = '';
+  toastContainer.appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+async function api(url, opts = {}) {
+  const isFormData = opts.body instanceof FormData;
+  const headers = isFormData ? {} : { 'Content-Type': 'application/json' };
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...opts,
+    headers: { ...headers, ...(opts.headers || {}) }
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Erreur HTTP ${res.status}`);
+  return data;
+}
+
+// ==================== LOGIN ====================
+
+function renderLogin(twoFaChallenge = null) {
+  root.innerHTML = `
+    <div class="login-wrap">
+      <div class="card login-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
+          <div>
+            <h1 style="margin:0;font-size:22px;">BelgiPress</h1>
+            <p class="muted" style="margin:4px 0 0;font-size:13.5px;">${twoFaChallenge ? 'Vérification à deux facteurs (2FA)' : 'Connexion à l\'administration'}</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle onclick="window.GPTheme.toggle()"></button>
+        </div>
+        ${twoFaChallenge ? `
+          <form id="twoFaForm" class="form-grid">
+            <p class="muted" style="margin:0;font-size:13.5px;">Entrez le code à 6 chiffres de votre application d'authentification (ou un code de récupération).</p>
+            <div class="form-group">
+              <label for="twoFaCode">Code 2FA</label>
+              <input type="text" id="twoFaCode" class="input" required autocomplete="one-time-code" placeholder="123456 ou XXXX-XXXX" style="font-family:var(--mono);font-size:18px;letter-spacing:0.14em;text-align:center;">
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Vérifier et se connecter</button>
+            <button type="button" class="btn btn-ghost" id="backToLoginBtn" style="width:100%;">← Retour</button>
+          </form>
+        ` : `
+          <form id="loginForm" class="form-grid">
+            <div class="form-group">
+              <label for="loginEmail">Adresse email</label>
+              <input type="email" id="loginEmail" class="input" required placeholder="admin@belgipress.local" value="admin@belgipress.local">
+            </div>
+            <div class="form-group">
+              <label for="loginPassword">Mot de passe</label>
+              <input type="password" id="loginPassword" class="input" required placeholder="••••••••">
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Se connecter</button>
+            <a href="/" class="btn btn-ghost" style="width:100%;">← Retour au site public</a>
+          </form>
+        `}
+      </div>
+    </div>
+  `;
+  window.GPTheme.apply();
+
+  if (twoFaChallenge) {
+    const codeInput = document.getElementById('twoFaCode');
+    setTimeout(() => codeInput?.focus(), 30);
+    document.getElementById('backToLoginBtn').onclick = () => renderLogin(null);
+    document.getElementById('twoFaForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const data = await api('/api/auth/login/2fa', {
+          method: 'POST',
+          body: JSON.stringify({ challengeToken: twoFaChallenge, code: codeInput.value })
+        });
+        currentUser = data.user;
+        if (data.usedRecoveryCode) {
+          showToast('Connecté avec un code de récupération (usage unique consommé).');
+        }
+        renderShell();
+        navigate('dashboard');
+      } catch (err) {
+        showToast(err.message, 'error');
+        codeInput.select();
+      }
+    });
+    return;
+  }
+
+  document.getElementById('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const email = document.getElementById('loginEmail').value;
+      const password = document.getElementById('loginPassword').value;
+      const data = await api('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password })
+      });
+      if (data.requires2FA && data.challengeToken) {
+        renderLogin(data.challengeToken);
+        return;
+      }
+      currentUser = data.user;
+      renderShell();
+      navigate('dashboard');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+// ==================== ADMIN SHELL ====================
+
+function renderShell() {
+  root.innerHTML = `
+    <div class="admin-shell">
+      <aside class="admin-sidebar">
+        <div class="admin-brand">
+          <strong>BelgiPress</strong>
+          <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle onclick="window.GPTheme.toggle()"></button>
+        </div>
+        <button class="admin-nav-btn" data-nav="dashboard">Tableau de bord</button>
+        <button class="admin-nav-btn" data-nav="posts">Articles</button>
+        <button class="admin-nav-btn" data-nav="pages">Pages</button>
+        <button class="admin-nav-btn" data-nav="tags">Tags</button>
+        <button class="admin-nav-btn" data-nav="media">Médias</button>
+        <button class="admin-nav-btn" data-nav="redirects">Redirections</button>
+        <button class="admin-nav-btn" data-nav="import">Import / Export & Backup</button>
+        <button class="admin-nav-btn" data-nav="settings">Paramètres</button>
+
+        <div class="admin-sidebar-footer">
+          <a href="/" class="btn btn-sm" target="_blank" rel="noopener">Voir le site ↗</a>
+          <button class="btn btn-ghost btn-sm" id="logoutBtn" style="justify-content:flex-start;">Déconnexion (${esc(currentUser?.name || 'Admin')})</button>
+          <span style="padding:4px 8px;">BelgiPress v1.0.0</span>
+        </div>
+      </aside>
+      <main class="admin-main" id="adminMain"></main>
+    </div>
+  `;
+  window.GPTheme.apply();
+
+  document.querySelectorAll('[data-nav]').forEach(btn => {
+    btn.addEventListener('click', () => navigate(btn.dataset.nav));
+  });
+  document.getElementById('logoutBtn').addEventListener('click', async () => {
+    await api('/api/auth/logout', { method: 'POST' });
+    currentUser = null;
+    renderLogin();
+  });
+}
+
+function setActiveNav(view) {
+  document.querySelectorAll('[data-nav]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.nav === view);
+  });
+}
+
+async function navigate(view, param = null) {
+  if (currentView === 'editor' && editorIsDirty) {
+    if (!confirm('Vous avez des modifications non enregistrées. Quitter l\'éditeur ?')) {
+      return;
+    }
+  }
+  editorIsDirty = false;
+  if (activeBeforeUnloadHandler) {
+    window.removeEventListener('beforeunload', activeBeforeUnloadHandler);
+    activeBeforeUnloadHandler = null;
+  }
+  if (activeEditor) {
+    activeEditor.destroy();
+    activeEditor = null;
+  }
+  if (activeSaveKeyHandler) {
+    document.removeEventListener('keydown', activeSaveKeyHandler);
+    activeSaveKeyHandler = null;
+  }
+  currentView = view;
+  setActiveNav(view === 'editor' ? 'posts' : view);
+  const main = document.getElementById('adminMain');
+  main.innerHTML = '<p class="muted">Chargement...</p>';
+
+  try {
+    if (view === 'dashboard') await renderDashboard(main);
+    else if (view === 'posts') await renderPostsList(main, 'post');
+    else if (view === 'pages') await renderPostsList(main, 'page');
+    else if (view === 'editor') await renderEditor(main, param);
+    else if (view === 'tags') await renderTags(main);
+    else if (view === 'media') await renderMedia(main);
+    else if (view === 'redirects') await renderRedirects(main);
+    else if (view === 'import') await renderImportGhost(main);
+    else if (view === 'settings') await renderSettings(main);
+  } catch (err) {
+    main.innerHTML = `<div class="card"><p style="color:var(--danger);">${esc(err.message)}</p></div>`;
+  }
+}
+
+// ==================== DASHBOARD ====================
+
+async function renderDashboard(main) {
+  const { counts, recentPosts, topPosts = [] } = await api('/api/admin/stats');
+  main.innerHTML = `
+    <div class="admin-topbar">
+      <h1>Tableau de bord</h1>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn" id="dashImportBtn">Importer Ghost (.json)</button>
+        <button class="btn btn-primary" id="dashNewPostBtn">+ Nouvel article</button>
+      </div>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card"><div class="label">Articles publiés</div><div class="value">${counts.publishedPosts}</div></div>
+      <div class="stat-card"><div class="label">Brouillons</div><div class="value">${counts.draftPosts}</div></div>
+      ${counts.scheduledPosts ? `<div class="stat-card"><div class="label">Programmés</div><div class="value">${counts.scheduledPosts}</div></div>` : ''}
+      <div class="stat-card"><div class="label">Vues totales</div><div class="value">${Number(counts.totalViews || 0).toLocaleString('fr-FR')}</div></div>
+      <div class="stat-card"><div class="label">Pages</div><div class="value">${counts.pages}</div></div>
+      <div class="stat-card"><div class="label">Tags</div><div class="value">${counts.tags}</div></div>
+      <div class="stat-card"><div class="label">Médias</div><div class="value">${counts.media}</div></div>
+    </div>
+
+    ${topPosts.length ? `
+      <div class="card" style="margin-bottom:18px;">
+        <h2 style="margin:0 0 14px;font-size:17px;">Articles les plus lus</h2>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Titre</th><th>Vues</th><th>Publié le</th><th></th></tr></thead>
+            <tbody>
+              ${topPosts.map(p => `
+                <tr>
+                  <td><a href="/${esc(p.slug)}/" target="_blank" rel="noopener"><strong>${esc(p.title)}</strong></a></td>
+                  <td><strong>${Number(p.views || 0).toLocaleString('fr-FR')}</strong></td>
+                  <td class="muted">${formatDate(p.published_at)}</td>
+                  <td style="text-align:right;"><button class="btn btn-sm" data-edit="${esc(p.id)}">Éditer</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="card">
+      <h2 style="margin:0 0 14px;font-size:17px;">Contenus récents</h2>
+      ${recentPosts.length ? `
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Titre</th><th>Type</th><th>Statut</th><th>Modifié le</th><th></th></tr></thead>
+            <tbody>
+              ${recentPosts.map(p => `
+                <tr>
+                  <td><strong>${esc(p.title)}</strong></td>
+                  <td><span class="badge badge-neutral">${p.type === 'page' ? 'Page' : 'Article'}</span></td>
+                  <td>${statusBadgeHtml(p.status)}</td>
+                  <td class="muted">${formatDate(p.updated_at)}</td>
+                  <td style="text-align:right;"><button class="btn btn-sm" data-edit="${esc(p.id)}">Éditer</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      ` : '<p class="muted">Aucun contenu pour le moment. Cliquez sur « Importer Ghost (.json) » pour migrer votre blog.</p>'}
+    </div>
+  `;
+
+  document.getElementById('dashImportBtn').onclick = () => navigate('import');
+  document.getElementById('dashNewPostBtn').onclick = () => navigate('editor', { type: 'post' });
+  main.querySelectorAll('[data-edit]').forEach(btn => {
+    btn.onclick = () => navigate('editor', { id: btn.dataset.edit });
+  });
+}
+
+// ==================== POSTS / PAGES LIST ====================
+
+async function renderPostsList(main, type) {
+  const label = type === 'page' ? 'Pages' : 'Articles';
+  const singular = type === 'page' ? 'Nouvelle page' : 'Nouvel article';
+  const { posts } = await api(`/api/admin/posts?type=${type}`);
+
+  main.innerHTML = `
+    <div class="admin-topbar">
+      <h1>${label} (${posts.length})</h1>
+      <button class="btn btn-primary" id="newItemBtn">+ ${singular}</button>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
+        <input type="search" id="filterQ" class="input" style="max-width:300px;" placeholder="Filtrer par titre...">
+        <select id="filterStatus" class="select" style="max-width:190px;">
+          <option value="">Tous les statuts</option>
+          <option value="published">Publiés</option>
+          <option value="draft">Brouillons</option>
+          <option value="scheduled">Programmés</option>
+          ${type === 'post' ? '<option value="featured">★ À la une (Carrousel)</option>' : ''}
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr>${type === 'post' ? '<th style="width:42px;text-align:center;" title="Mettre en avant (Carrousel)">★</th>' : ''}<th>Titre</th><th>Statut</th><th>Tags</th><th>Date</th><th style="text-align:right;">Actions</th></tr></thead>
+          <tbody id="postsTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('newItemBtn').onclick = () => navigate('editor', { type });
+
+  function renderRows() {
+    const q = document.getElementById('filterQ').value.toLowerCase().trim();
+    const st = document.getElementById('filterStatus').value;
+    const filtered = posts.filter(p => {
+      if (st === 'featured') {
+        if (!p.featured) return false;
+      } else if (st && p.status !== st) {
+        return false;
+      }
+      if (q && !p.title.toLowerCase().includes(q) && !p.slug.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const tbody = document.getElementById('postsTbody');
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="${type === 'post' ? 6 : 5}" class="muted" style="text-align:center;padding:28px;">Aucun élément trouvé.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = filtered.map(p => `
+      <tr>
+        ${type === 'post' ? `
+          <td style="text-align:center;">
+            <button type="button" class="star-btn ${p.featured ? 'is-featured' : ''}" data-toggle-feat="${esc(p.id)}" title="${p.featured ? 'Retirer de la une (Carrousel)' : 'Mettre à la une (Carrousel)'}">
+              ${p.featured ? '★' : '☆'}
+            </button>
+          </td>
+        ` : ''}
+        <td>
+          <strong>${esc(p.title)}</strong>
+          <div class="muted" style="font-size:12px;">/${esc(p.slug)}/${type === 'post' && p.views ? ` · ${Number(p.views).toLocaleString('fr-FR')} vue${p.views > 1 ? 's' : ''}` : ''}</div>
+        </td>
+        <td>${statusBadgeHtml(p.status)}</td>
+        <td>${(p.tags || []).map(t => `<span class="badge badge-neutral" style="margin-right:4px;">${esc(t.name)}</span>`).join('')}</td>
+        <td class="muted">${formatDate(p.published_at || p.updated_at)}</td>
+        <td style="text-align:right;white-space:nowrap;">
+          ${p.status === 'published' ? `<a href="/${esc(p.slug)}/" target="_blank" class="btn btn-ghost btn-sm">Voir ↗</a>` : ''}
+          <button class="btn btn-sm" data-edit="${esc(p.id)}">Éditer</button>
+          <button class="btn btn-danger btn-sm" data-del="${esc(p.id)}">Suppr.</button>
+        </td>
+      </tr>
+    `).join('');
+
+    tbody.querySelectorAll('[data-toggle-feat]').forEach(btn => {
+      btn.onclick = async () => {
+        const p = posts.find(x => x.id === btn.dataset.toggleFeat);
+        if (!p) return;
+        const nextVal = !p.featured;
+        btn.disabled = true;
+        try {
+          await api(`/api/admin/posts/${p.id}`, {
+            method: 'PUT',
+            body: JSON.stringify({ featured: nextVal })
+          });
+          p.featured = nextVal;
+          renderRows();
+          showToast(nextVal ? 'Ajouté au carrousel (À la une) ★' : 'Retiré du carrousel.');
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+        }
+      };
+    });
+
+    tbody.querySelectorAll('[data-edit]').forEach(btn => {
+      btn.onclick = () => navigate('editor', { id: btn.dataset.edit });
+    });
+    tbody.querySelectorAll('[data-del]').forEach(btn => {
+      btn.onclick = async () => {
+        if (!confirm('Supprimer définitivement cet élément ?')) return;
+        try {
+          await api(`/api/admin/posts/${btn.dataset.del}`, { method: 'DELETE' });
+          showToast('Supprimé.');
+          renderPostsList(main, type);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      };
+    });
+  }
+
+  document.getElementById('filterQ').addEventListener('input', renderRows);
+  document.getElementById('filterStatus').addEventListener('change', renderRows);
+  renderRows();
+}
+
+// ==================== POST EDITOR ====================
+
+async function renderEditor(main, opts = {}) {
+  const [tagsRes, authorsRes] = await Promise.all([
+    api('/api/admin/tags'),
+    api('/api/admin/authors')
+  ]);
+  allTags = tagsRes.tags || [];
+  allAuthors = authorsRes.authors || [];
+
+  let post = {
+    id: null,
+    title: '',
+    slug: '',
+    html: '',
+    markdown: '',
+    feature_image: '',
+    custom_excerpt: '',
+    type: opts.type || 'post',
+    status: 'draft',
+    featured: false,
+    tags: [],
+    authors: []
+  };
+
+  if (opts.id) {
+    const res = await api(`/api/admin/posts/${opts.id}`);
+    post = res.post;
+  }
+
+  let viewMode = 'visual';
+  let drawerOpen = false;
+  const selectedTagIds = new Set((post.tags || []).map(t => t.id));
+  const draftStorageKey = `belgipress.draft.${post.id || 'new'}`;
+
+  main.innerHTML = `
+    <div class="gp-editor-topbar">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <button class="btn btn-ghost btn-sm" id="backListBtn">← ${post.type === 'page' ? 'Pages' : 'Articles'}</button>
+        <span class="badge ${post.status === 'published' ? 'badge-success' : (post.status === 'scheduled' ? 'badge-accent' : 'badge-warning')}" id="edStatusBadge">
+          ${post.status === 'published' ? 'Publié' : (post.status === 'scheduled' ? 'Programmé' : 'Brouillon')}
+        </span>
+        <span class="muted" id="edWordCount" style="font-size:12.5px;"></span>
+        <span class="muted" id="edDirtyHint" style="font-size:12px;"></span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div class="gp-mode-switch">
+          <button type="button" class="btn btn-sm btn-primary" data-ed-mode="visual">Visuel</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-ed-mode="html">HTML</button>
+        </div>
+        <button type="button" class="btn btn-sm" id="previewPostBtn" title="Voir l'article tel qu'il sera publié">Prévisualiser ↗</button>
+        <button type="button" class="btn btn-sm" id="toggleDrawerBtn" title="Paramètres de l'article">Paramètres</button>
+        <button type="button" class="btn btn-sm" id="saveDraftBtn">Enregistrer</button>
+        <button type="button" class="btn btn-primary btn-sm" id="publishBtn">${post.status === 'published' ? 'Mettre à jour' : 'Publier'}</button>
+      </div>
+    </div>
+
+    <div id="draftRecoveryBanner" class="hidden" style="margin:0 auto 14px;max-width:780px;padding:12px 16px;border-radius:10px;background:var(--accent-soft);border:1px solid var(--border-strong);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+      <span style="font-size:13.5px;">Un brouillon local non enregistré a été retrouvé pour cet article.</span>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn btn-primary btn-sm" id="restoreDraftBtn">Restaurer</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="discardDraftBtn">Ignorer</button>
+      </div>
+    </div>
+
+    <div class="gp-workspace" id="gpWorkspace">
+      <div class="gp-writing-sheet">
+        <div class="gp-cover-zone ${post.feature_image ? 'has-image' : ''}" id="edCoverZone">
+          ${post.feature_image
+            ? `<img src="${esc(post.feature_image)}" alt="Couverture" id="edCoverPreview"><button type="button" class="btn btn-sm gp-cover-remove" id="edCoverRemove">Retirer l'image</button>`
+            : `<label class="gp-cover-add" style="cursor:pointer;">+ Ajouter une image de couverture<input type="file" id="coverImgQuick" accept="image/*" class="hidden"></label>`
+          }
+        </div>
+
+        <input type="text" id="edTitle" class="gp-title-input" placeholder="Titre de l'article..." value="${esc(post.title)}">
+
+        <div id="visualEditorHost"></div>
+        <textarea id="edHtml" class="textarea textarea-mono hidden" style="min-height:480px;" placeholder="<p>Contenu HTML...</p>">${esc(post.html)}</textarea>
+      </div>
+
+      <aside class="gp-settings-drawer hidden" id="edSettingsDrawer">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <strong style="font-size:15px;">Paramètres de l'article</strong>
+          <button type="button" class="btn btn-ghost btn-sm" id="closeDrawerBtn">×</button>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="edSlug">Slug (URL)</label>
+            <input type="text" id="edSlug" class="input" placeholder="genere-automatiquement" value="${esc(post.slug)}">
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="edType">Type</label>
+              <select id="edType" class="select">
+                <option value="post" ${post.type === 'post' ? 'selected' : ''}>Article</option>
+                <option value="page" ${post.type === 'page' ? 'selected' : ''}>Page</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="edStatus">Statut</label>
+              <select id="edStatus" class="select">
+                <option value="draft" ${post.status === 'draft' ? 'selected' : ''}>Brouillon</option>
+                <option value="published" ${post.status === 'published' ? 'selected' : ''}>Publié</option>
+                <option value="scheduled" ${post.status === 'scheduled' ? 'selected' : ''}>Programmé</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="edPublishedAt">Date de publication <span class="muted" style="font-weight:400;">(requise si Programmé)</span></label>
+            <input type="datetime-local" id="edPublishedAt" class="input" value="${esc(toDatetimeLocal(post.published_at))}">
+          </div>
+
+          <label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;">
+            <input type="checkbox" id="edFeatured" ${post.featured ? 'checked' : ''}>
+            Mettre en avant (À la une)
+          </label>
+
+          <div class="form-group">
+            <label for="edFeatureImg">Image de couverture (URL)</label>
+            <input type="text" id="edFeatureImg" class="input" placeholder="/content/images/..." value="${esc(post.feature_image)}">
+            <div style="display:flex;gap:6px;margin-top:8px;">
+              <label class="btn btn-sm" style="flex:1;cursor:pointer;justify-content:center;">
+                Téléverser
+                <input type="file" id="coverImgUpload" accept="image/*" class="hidden">
+              </label>
+              <button type="button" class="btn btn-sm" id="openCoverMediaBtn" style="flex:1;">Médiathèque</button>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="edFeatureAlt">Texte alternatif (Alt)</label>
+              <input type="text" id="edFeatureAlt" class="input" placeholder="Description de l'image" value="${esc(post.feature_image_alt)}">
+            </div>
+            <div class="form-group">
+              <label for="edFeatureCaption">Légende de couverture</label>
+              <input type="text" id="edFeatureCaption" class="input" placeholder="Crédit / légende" value="${esc(post.feature_image_caption)}">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="edExcerpt">Extrait personnalisé</label>
+            <textarea id="edExcerpt" class="textarea" style="min-height:76px;" placeholder="Résumé court affiché sur la page d'accueil...">${esc(post.custom_excerpt)}</textarea>
+          </div>
+
+          <div style="padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:10px;">
+            <strong style="font-size:13.5px;">SEO & Réseaux sociaux</strong>
+            <div class="form-group">
+              <label for="edMetaTitle" style="display:flex;justify-content:space-between;">
+                <span>Meta titre</span>
+                <span class="muted" id="metaTitleCount" style="font-size:11.5px;">${(post.meta_title || '').length}/60</span>
+              </label>
+              <input type="text" id="edMetaTitle" class="input" placeholder="Par défaut : titre de l'article" value="${esc(post.meta_title)}">
+            </div>
+            <div class="form-group">
+              <label for="edMetaDesc" style="display:flex;justify-content:space-between;">
+                <span>Meta description</span>
+                <span class="muted" id="metaDescCount" style="font-size:11.5px;">${(post.meta_description || '').length}/160</span>
+              </label>
+              <textarea id="edMetaDesc" class="textarea" style="min-height:68px;" placeholder="Résumé pour Google & OpenGraph...">${esc(post.meta_description)}</textarea>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Tags</label>
+            <div style="display:flex;flex-direction:column;gap:6px;max-height:180px;overflow-y:auto;padding:8px;border:1px solid var(--border);border-radius:var(--radius-sm);">
+              ${allTags.length ? allTags.map(t => `
+                <label style="display:flex;align-items:center;gap:8px;font-size:13.5px;margin:0;cursor:pointer;">
+                  <input type="checkbox" class="edTagCheck" value="${esc(t.id)}" ${selectedTagIds.has(t.id) ? 'checked' : ''}>
+                  ${esc(t.name)}
+                </label>
+              `).join('') : '<span class="muted" style="font-size:13px;">Aucun tag créé.</span>'}
+            </div>
+          </div>
+
+          ${post.status === 'published' && post.slug ? `<a href="/${esc(post.slug)}/" target="_blank" class="btn btn-sm" style="width:100%;">Voir l'article en ligne ↗</a>` : ''}
+        </div>
+      </aside>
+    </div>
+  `;
+
+  document.getElementById('backListBtn').onclick = () => navigate(post.type === 'page' ? 'pages' : 'posts');
+
+  const drawerEl = document.getElementById('edSettingsDrawer');
+  const workspaceEl = document.getElementById('gpWorkspace');
+  const toggleDrawer = (force) => {
+    drawerOpen = typeof force === 'boolean' ? force : !drawerOpen;
+    drawerEl.classList.toggle('hidden', !drawerOpen);
+    workspaceEl.classList.toggle('drawer-open', drawerOpen);
+  };
+  document.getElementById('toggleDrawerBtn').onclick = () => toggleDrawer();
+  document.getElementById('closeDrawerBtn').onclick = () => toggleDrawer(false);
+
+  async function uploadImageFile(file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await api('/api/admin/media/upload', { method: 'POST', body: fd });
+    return res.url;
+  }
+
+  function updateCoverPreview(url) {
+    document.getElementById('edFeatureImg').value = url || '';
+    const zone = document.getElementById('edCoverZone');
+    zone.classList.toggle('has-image', Boolean(url));
+    if (url) {
+      zone.innerHTML = `<img src="${esc(url)}" alt="Couverture" id="edCoverPreview"><button type="button" class="btn btn-sm gp-cover-remove" id="edCoverRemove">Retirer l'image</button>`;
+      document.getElementById('edCoverRemove').onclick = () => updateCoverPreview('');
+    } else {
+      zone.innerHTML = `<label class="gp-cover-add" style="cursor:pointer;">+ Ajouter une image de couverture<input type="file" id="coverImgQuick" accept="image/*" class="hidden"></label>`;
+      document.getElementById('coverImgQuick').addEventListener('change', onCoverSelect);
+    }
+  }
+
+  async function onCoverSelect(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const url = await uploadImageFile(file);
+      updateCoverPreview(url);
+      showToast('Image de couverture téléversée.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  document.getElementById('coverImgUpload').addEventListener('change', onCoverSelect);
+  document.getElementById('coverImgQuick')?.addEventListener('change', onCoverSelect);
+  document.getElementById('edCoverRemove')?.addEventListener('click', () => { updateCoverPreview(''); markDirty(); });
+  document.getElementById('openCoverMediaBtn').addEventListener('click', () => {
+    openMediaPicker((url) => {
+      updateCoverPreview(url);
+      markDirty();
+      showToast('Image de couverture sélectionnée.');
+    });
+  });
+
+  // SEO character counters
+  const metaTitleInput = document.getElementById('edMetaTitle');
+  const metaDescInput = document.getElementById('edMetaDesc');
+  metaTitleInput.addEventListener('input', () => {
+    document.getElementById('metaTitleCount').textContent = `${metaTitleInput.value.length}/60`;
+  });
+  metaDescInput.addEventListener('input', () => {
+    document.getElementById('metaDescCount').textContent = `${metaDescInput.value.length}/160`;
+  });
+
+  // Autosave local draft + dirty state protection
+  const dirtyHintEl = document.getElementById('edDirtyHint');
+  let draftSaveTimer = null;
+  function markDirty() {
+    editorIsDirty = true;
+    if (dirtyHintEl) dirtyHintEl.textContent = '· Non enregistré';
+    clearTimeout(draftSaveTimer);
+    draftSaveTimer = setTimeout(() => {
+      try {
+        const snap = {
+          title: document.getElementById('edTitle')?.value || '',
+          html: viewMode === 'visual' ? (activeEditor?.getHtml() || '') : (document.getElementById('edHtml')?.value || ''),
+          savedAt: Date.now()
+        };
+        localStorage.setItem(draftStorageKey, JSON.stringify(snap));
+      } catch {}
+    }, 800);
+  }
+  function clearDirty() {
+    editorIsDirty = false;
+    clearTimeout(draftSaveTimer);
+    if (dirtyHintEl) dirtyHintEl.textContent = '';
+    try { localStorage.removeItem(draftStorageKey); } catch {}
+  }
+
+  activeBeforeUnloadHandler = (e) => {
+    if (!editorIsDirty) return;
+    e.preventDefault();
+    e.returnValue = '';
+  };
+  window.addEventListener('beforeunload', activeBeforeUnloadHandler);
+
+  const wordCountEl = document.getElementById('edWordCount');
+  let editorMounted = false;
+  const updateStats = () => {
+    const words = activeEditor ? activeEditor.getWordCount() : 0;
+    const mins = Math.max(1, Math.ceil(words / 220));
+    wordCountEl.textContent = `${words} mot${words > 1 ? 's' : ''} · ~${mins} min`;
+    if (editorMounted) markDirty();
+  };
+
+  // Mount Ghost-style WYSIWYG Editor
+  activeEditor = new window.BelgiPressEditor(document.getElementById('visualEditorHost'), {
+    initialHtml: post.html || '',
+    uploadImage: uploadImageFile,
+    fetchBookmark: async (url) => api('/api/admin/bookmark-meta', { method: 'POST', body: JSON.stringify({ url }) }),
+    onChange: updateStats,
+    onToast: showToast
+  });
+  updateStats();
+  editorMounted = true;
+
+  // Check for unsaved local draft recovery
+  try {
+    const rawDraft = localStorage.getItem(draftStorageKey);
+    if (rawDraft) {
+      const parsed = JSON.parse(rawDraft);
+      const changed = parsed && ((parsed.title || '') !== (post.title || '') || (parsed.html || '') !== (post.html || ''));
+      if (changed) {
+        const banner = document.getElementById('draftRecoveryBanner');
+        banner.classList.remove('hidden');
+        document.getElementById('restoreDraftBtn').onclick = () => {
+          document.getElementById('edTitle').value = parsed.title || '';
+          activeEditor.setHtml(parsed.html || '');
+          document.getElementById('edHtml').value = parsed.html || '';
+          banner.classList.add('hidden');
+          markDirty();
+          showToast('Brouillon local restauré.');
+        };
+        document.getElementById('discardDraftBtn').onclick = () => {
+          try { localStorage.removeItem(draftStorageKey); } catch {}
+          banner.classList.add('hidden');
+        };
+      }
+    }
+  } catch {}
+
+  ['edTitle', 'edHtml', 'edSlug', 'edType', 'edStatus', 'edPublishedAt', 'edFeatured', 'edFeatureImg', 'edFeatureAlt', 'edFeatureCaption', 'edExcerpt', 'edMetaTitle', 'edMetaDesc'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', markDirty);
+    document.getElementById(id)?.addEventListener('change', markDirty);
+  });
+
+  // Mode switch: Visual <-> HTML
+  const visualHost = document.getElementById('visualEditorHost');
+  const htmlEl = document.getElementById('edHtml');
+  main.querySelectorAll('[data-ed-mode]').forEach(btn => {
+    btn.onclick = () => {
+      const next = btn.dataset.edMode;
+      if (next === viewMode) return;
+      main.querySelectorAll('[data-ed-mode]').forEach(b => {
+        b.classList.toggle('btn-primary', b.dataset.edMode === next);
+        b.classList.toggle('btn-ghost', b.dataset.edMode !== next);
+      });
+      if (next === 'html') {
+        htmlEl.value = activeEditor.getHtml();
+        visualHost.classList.add('hidden');
+        htmlEl.classList.remove('hidden');
+      } else {
+        activeEditor.setHtml(htmlEl.value);
+        htmlEl.classList.add('hidden');
+        visualHost.classList.remove('hidden');
+        updateStats();
+      }
+      viewMode = next;
+    };
+  });
+
+  async function save(forceStatus = null) {
+    const status = forceStatus || document.getElementById('edStatus').value;
+    document.getElementById('edStatus').value = status;
+    const finalHtml = viewMode === 'visual' ? activeEditor.getHtml() : htmlEl.value;
+    htmlEl.value = finalHtml;
+
+    const pubInputVal = document.getElementById('edPublishedAt').value;
+    let publishedAt = post.published_at || null;
+    if (pubInputVal) {
+      const d = new Date(pubInputVal);
+      if (!Number.isNaN(d.getTime())) publishedAt = d.toISOString();
+    } else if (status === 'scheduled') {
+      return showToast('Choisissez une date de publication dans Paramètres pour programmer cet article.', 'error');
+    }
+
+    const tagIds = Array.from(document.querySelectorAll('.edTagCheck:checked')).map(c => c.value);
+    const payload = {
+      title: document.getElementById('edTitle').value,
+      slug: document.getElementById('edSlug').value,
+      type: document.getElementById('edType').value,
+      status,
+      published_at: publishedAt,
+      featured: document.getElementById('edFeatured').checked,
+      feature_image: document.getElementById('edFeatureImg').value,
+      feature_image_alt: document.getElementById('edFeatureAlt').value,
+      feature_image_caption: document.getElementById('edFeatureCaption').value,
+      custom_excerpt: document.getElementById('edExcerpt').value,
+      meta_title: document.getElementById('edMetaTitle').value,
+      meta_description: document.getElementById('edMetaDesc').value,
+      html: finalHtml,
+      contentMode: 'html',
+      tagIds
+    };
+    try {
+      const res = post.id
+        ? await api(`/api/admin/posts/${post.id}`, { method: 'PUT', body: JSON.stringify(payload) })
+        : await api('/api/admin/posts', { method: 'POST', body: JSON.stringify(payload) });
+      post = res.post;
+      clearDirty();
+      document.getElementById('edSlug').value = post.slug;
+      document.getElementById('edPublishedAt').value = toDatetimeLocal(post.published_at);
+      const badge = document.getElementById('edStatusBadge');
+      badge.className = `badge ${post.status === 'published' ? 'badge-success' : (post.status === 'scheduled' ? 'badge-accent' : 'badge-warning')}`;
+      badge.textContent = post.status === 'published' ? 'Publié' : (post.status === 'scheduled' ? 'Programmé' : 'Brouillon');
+      document.getElementById('publishBtn').textContent = post.status === 'published' ? 'Mettre à jour' : 'Publier';
+      showToast(status === 'published' ? 'Article publié !' : (status === 'scheduled' ? 'Publication programmée !' : 'Enregistré.'));
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  document.getElementById('previewPostBtn').onclick = () => {
+    const finalHtml = viewMode === 'visual' ? activeEditor.getHtml() : htmlEl.value;
+    const selectedIds = new Set(Array.from(document.querySelectorAll('.edTagCheck:checked')).map(c => c.value));
+    const selectedTags = allTags.filter(t => selectedIds.has(t.id));
+    const words = activeEditor ? activeEditor.getWordCount() : 0;
+    const previewPayload = {
+      title: document.getElementById('edTitle').value.trim() || 'Sans titre',
+      slug: document.getElementById('edSlug').value.trim() || 'apercu',
+      type: document.getElementById('edType').value,
+      status: document.getElementById('edStatus').value,
+      feature_image: document.getElementById('edFeatureImg').value.trim() || null,
+      feature_image_alt: document.getElementById('edFeatureAlt').value.trim() || null,
+      feature_image_caption: document.getElementById('edFeatureCaption').value.trim() || null,
+      html: finalHtml,
+      tags: selectedTags,
+      authors: post.authors?.length ? post.authors : [{ name: currentUser?.name || 'Administrateur' }],
+      reading_time: Math.max(1, Math.ceil(words / 220)),
+      published_at: post.published_at || new Date().toISOString()
+    };
+    try {
+      localStorage.setItem('belgipress.preview', JSON.stringify(previewPayload));
+      window.open('/preview', '_blank', 'noopener');
+    } catch (err) {
+      showToast('Impossible d\'ouvrir la prévisualisation.', 'error');
+    }
+  };
+
+  document.getElementById('saveDraftBtn').onclick = () => save(null);
+  document.getElementById('publishBtn').onclick = () => save('published');
+
+  activeSaveKeyHandler = (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      save(null);
+    }
+  };
+  document.addEventListener('keydown', activeSaveKeyHandler);
+}
+
+// ==================== TAGS ====================
+
+async function renderTags(main) {
+  const { tags } = await api('/api/admin/tags');
+  main.innerHTML = `
+    <div class="admin-topbar">
+      <h1>Tags (${tags.length})</h1>
+    </div>
+    <div class="editor-layout">
+      <div class="card">
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Nom</th><th>Couleur</th><th>Slug</th><th>Articles</th><th></th></tr></thead>
+            <tbody>
+              ${tags.length ? tags.map(t => `
+                <tr>
+                  <td><strong>${esc(t.name)}</strong></td>
+                  <td>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <input type="color" class="tag-color-pick" data-color-tag="${esc(t.id)}" value="${esc(t.accent_color || '#8b5cf6')}" title="Choisir la couleur du tag" style="width:28px;height:24px;padding:0;border:1px solid var(--border);border-radius:6px;background:transparent;cursor:pointer;">
+                      <span class="muted" style="font-family:var(--mono);font-size:11.5px;">${esc(t.accent_color || 'défaut')}</span>
+                    </div>
+                  </td>
+                  <td class="muted">${esc(t.slug)}</td>
+                  <td>${t.post_count || 0}</td>
+                  <td style="text-align:right;"><button class="btn btn-danger btn-sm" data-del-tag="${esc(t.id)}">Suppr.</button></td>
+                </tr>
+              `).join('') : '<tr><td colspan="5" class="muted" style="text-align:center;">Aucun tag.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 style="margin:0 0 14px;font-size:17px;">Nouveau tag</h2>
+        <form id="newTagForm" class="form-grid">
+          <div class="form-group">
+            <label for="tagName">Nom</label>
+            <input type="text" id="tagName" class="input" required placeholder="Ex: Tutoriels">
+          </div>
+          <div class="form-group">
+            <label for="tagSlug">Slug (optionnel)</label>
+            <input type="text" id="tagSlug" class="input" placeholder="tutoriels">
+          </div>
+          <div class="form-group">
+            <label for="tagColor">Couleur (optionnel)</label>
+            <input type="color" id="tagColor" class="input" value="#00ff91" style="height:40px;padding:4px;cursor:pointer;">
+          </div>
+          <div class="form-group">
+            <label for="tagDesc">Description</label>
+            <textarea id="tagDesc" class="textarea" style="min-height:80px;"></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">Créer le tag</button>
+        </form>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('newTagForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/tags', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: document.getElementById('tagName').value,
+          slug: document.getElementById('tagSlug').value,
+          accent_color: document.getElementById('tagColor').value,
+          description: document.getElementById('tagDesc').value
+        })
+      });
+      showToast('Tag créé.');
+      renderTags(main);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  main.querySelectorAll('[data-color-tag]').forEach(inp => {
+    inp.addEventListener('change', async () => {
+      try {
+        await api(`/api/admin/tags/${inp.dataset.colorTag}`, {
+          method: 'PUT',
+          body: JSON.stringify({ accent_color: inp.value })
+        });
+        showToast('Couleur du tag enregistrée.');
+        renderTags(main);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  main.querySelectorAll('[data-del-tag]').forEach(btn => {
+    btn.onclick = async () => {
+      if (!confirm('Supprimer ce tag ?')) return;
+      await api(`/api/admin/tags/${btn.dataset.delTag}`, { method: 'DELETE' });
+      showToast('Tag supprimé.');
+      renderTags(main);
+    };
+  });
+}
+
+// ==================== MEDIA ====================
+
+async function renderMedia(main, state = { q: '', page: 1 }) {
+  const res = await api(`/api/admin/media?limit=48&page=${state.page}&q=${encodeURIComponent(state.q || '')}`);
+  const media = res.media || [];
+  const pag = res.pagination || { page: 1, pages: 1, total: media.length };
+
+  main.innerHTML = `
+    <div class="admin-topbar">
+      <h1>Médias (${pag.total})</h1>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input type="search" id="mediaSearchInput" class="input" style="width:240px;" placeholder="Rechercher un média..." value="${esc(state.q || '')}">
+        <label class="btn btn-primary" style="cursor:pointer;">
+          + Téléverser une image
+          <input type="file" id="mediaUploadInput" accept="image/*" class="hidden">
+        </label>
+      </div>
+    </div>
+
+    <div class="card">
+      ${media.length ? `
+        <div class="media-grid">
+          ${media.map(m => `
+            <div class="media-item">
+              <img src="${esc(m.path)}" alt="${esc(m.original_name || m.filename)}" loading="lazy">
+              <div class="media-item-meta">
+                <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(m.original_name || m.filename)}</strong>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn btn-sm" style="flex:1;" data-copy="${esc(m.path)}">Copier URL</button>
+                  <button class="btn btn-danger btn-sm" data-del-media="${esc(m.id)}">×</button>
+                </div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+        ${pag.pages > 1 ? `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:14px;border-top:1px solid var(--border);font-size:13.5px;">
+            <span class="muted">Page ${pag.page} sur ${pag.pages} (${pag.total} fichiers)</span>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-sm" id="mediaPrevBtn" ${pag.page <= 1 ? 'disabled' : ''}>← Précédent</button>
+              <button class="btn btn-sm" id="mediaNextBtn" ${pag.page >= pag.pages ? 'disabled' : ''}>Suivant →</button>
+            </div>
+          </div>
+        ` : ''}
+      ` : '<p class="muted" style="text-align:center;padding:32px;">Aucun média trouvé.</p>'}
+    </div>
+  `;
+
+  let searchTimer = null;
+  document.getElementById('mediaSearchInput').addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => renderMedia(main, { q: e.target.value, page: 1 }), 250);
+  });
+  document.getElementById('mediaPrevBtn')?.addEventListener('click', () => renderMedia(main, { q: state.q, page: Math.max(1, pag.page - 1) }));
+  document.getElementById('mediaNextBtn')?.addEventListener('click', () => renderMedia(main, { q: state.q, page: Math.min(pag.pages, pag.page + 1) }));
+
+  document.getElementById('mediaUploadInput').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      await api('/api/admin/media/upload', { method: 'POST', body: fd });
+      showToast('Image téléversée.');
+      renderMedia(main, { q: '', page: 1 });
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  main.querySelectorAll('[data-copy]').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        await copyTextToClipboard(btn.dataset.copy);
+        showToast('URL copiée : ' + btn.dataset.copy);
+      } catch {
+        showToast('Impossible de copier automatiquement.', 'error');
+      }
+    };
+  });
+
+  main.querySelectorAll('[data-del-media]').forEach(btn => {
+    btn.onclick = async () => {
+      if (!confirm('Supprimer ce fichier ?')) return;
+      await api(`/api/admin/media/${btn.dataset.delMedia}`, { method: 'DELETE' });
+      showToast('Média supprimé.');
+      renderMedia(main, state);
+    };
+  });
+}
+
+// ==================== REDIRECTS ====================
+
+async function renderRedirects(main) {
+  const { redirects } = await api('/api/admin/redirects');
+  main.innerHTML = `
+    <div class="admin-topbar">
+      <h1>Redirections (${redirects.length})</h1>
+    </div>
+
+    <div class="card form-grid" style="max-width:820px;margin-bottom:18px;">
+      <div>
+        <h2 style="margin:0;font-size:17px;">Ajouter une redirection (301 / 302)</h2>
+        <p class="muted" style="margin:4px 0 0;font-size:13.5px;">Idéal après une migration Ghost ou un changement de slug pour préserver votre référencement SEO.</p>
+      </div>
+      <form id="redirectForm" class="form-grid">
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="rdFrom">Chemin source</label>
+            <input type="text" id="rdFrom" class="input" placeholder="/ancien-article" required>
+          </div>
+          <div class="form-group">
+            <label for="rdTo">Destination</label>
+            <input type="text" id="rdTo" class="input" placeholder="/nouvel-article/ ou https://..." required>
+          </div>
+          <div class="form-group">
+            <label for="rdCode">Type HTTP</label>
+            <select id="rdCode" class="select">
+              <option value="301">301 (Permanente)</option>
+              <option value="302">302 (Temporaire)</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <button type="submit" class="btn btn-primary btn-sm">+ Ajouter la redirection</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card" style="max-width:820px;">
+      ${redirects.length ? `
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Source</th><th>Destination</th><th>Code</th><th>Hits</th><th style="text-align:right;">Action</th></tr></thead>
+            <tbody>
+              ${redirects.map(r => `
+                <tr>
+                  <td><code>${esc(r.from_path)}</code></td>
+                  <td><code>${esc(r.to_url)}</code></td>
+                  <td><span class="badge badge-neutral">${r.status_code}</span></td>
+                  <td class="muted">${r.hits || 0}</td>
+                  <td style="text-align:right;"><button class="btn btn-danger btn-sm" data-del-redir="${esc(r.id)}">Suppr.</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      ` : '<p class="muted" style="text-align:center;padding:24px;">Aucune redirection configurée. Note : les anciens liens <code>/post/slug</code> sont déjà redirigés automatiquement en 301 vers <code>/slug/</code>.</p>'}
+    </div>
+  `;
+
+  document.getElementById('redirectForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/redirects', {
+        method: 'POST',
+        body: JSON.stringify({
+          from_path: document.getElementById('rdFrom').value,
+          to_url: document.getElementById('rdTo').value,
+          status_code: Number(document.getElementById('rdCode').value)
+        })
+      });
+      showToast('Redirection ajoutée.');
+      renderRedirects(main);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  main.querySelectorAll('[data-del-redir]').forEach(btn => {
+    btn.onclick = async () => {
+      if (!confirm('Supprimer cette redirection ?')) return;
+      await api(`/api/admin/redirects/${btn.dataset.delRedir}`, { method: 'DELETE' });
+      showToast('Redirection supprimée.');
+      renderRedirects(main);
+    };
+  });
+}
+
+// ==================== GHOST IMPORT / EXPORT ====================
+
+async function renderImportGhost(main) {
+  main.innerHTML = `
+    <div class="admin-topbar">
+      <h1>Import / Export & Sauvegarde</h1>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="/api/admin/backup/full" class="btn btn-primary">Sauvegarde complète (.zip) ↓</a>
+        <a href="/api/admin/export/ghost" class="btn">Exporter en Ghost (.json) ↓</a>
+      </div>
+    </div>
+
+    <div class="card" style="max-width:780px;margin-bottom:18px;">
+      <h2 style="margin:0 0 6px;font-size:17px;">Sauvegarde complète BelgiPress</h2>
+      <p class="muted" style="margin:0;font-size:14px;">
+        Télécharge en un clic une archive <code>.zip</code> contenant votre base SQLite (<code>data/belgipress.db</code> avec tous les articles, réglages, thèmes, redirections et comptes) ainsi que l'intégralité de vos médias (<code>uploads/</code>).
+      </p>
+    </div>
+
+    <div class="card form-grid" style="max-width:780px;">
+      <div>
+        <h2 style="margin:0 0 6px;font-size:18px;">Importer une base de données Ghost</h2>
+        <p class="muted" style="margin:0;font-size:14px;">
+          Depuis Ghost Admin → <strong>Settings → Labs → Export your content</strong>, téléchargez votre fichier <code>.json</code>.
+          Vous pouvez aussi joindre une archive <code>.zip</code> contenant votre dossier <code>content/images/</code> pour restaurer toutes vos images.
+        </p>
+      </div>
+
+      <form id="ghostImportForm" class="form-grid">
+        <div class="form-row-2">
+          <div class="form-group">
+            <label>1. Export Ghost (.json ou .zip)</label>
+            <div class="dropzone" id="jsonDrop">
+              <strong id="jsonFileName">Choisir un fichier .json ou .zip</strong>
+              <p class="muted" style="margin:6px 0 0;font-size:12.5px;">Compatible Ghost 2.x à 6.x (export.json ou archive .zip)</p>
+              <input type="file" id="jsonFileInput" accept=".json,.zip,application/json,application/zip" class="hidden">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>2. Archive d'images (optionnel, .zip)</label>
+            <div class="dropzone" id="zipDrop">
+              <strong id="zipFileName">Choisir une archive .zip</strong>
+              <p class="muted" style="margin:6px 0 0;font-size:12.5px;">Dossier content/images/ ou sauvegarde complète</p>
+              <input type="file" id="zipFileInput" accept=".zip,application/zip" class="hidden">
+            </div>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="importMode">Mode d'importation</label>
+            <select id="importMode" class="select">
+              <option value="merge">Fusionner (conserver le contenu existant et mettre à jour)</option>
+              <option value="replace">Remplacer (effacer les articles et tags existants avant import)</option>
+            </select>
+          </div>
+          <div class="form-group" style="display:flex;flex-direction:column;justify-content:center;gap:8px;padding-top:18px;">
+            <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--text);">
+              <input type="checkbox" id="optSettings" checked> Importer les paramètres du site (titre, description, menu)
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--text);">
+              <input type="checkbox" id="optUsers" checked> Importer les auteurs
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <button type="submit" class="btn btn-primary" id="runImportBtn">Lancer l'importation Ghost</button>
+        </div>
+      </form>
+
+      <div id="importResult" class="hidden" style="padding:16px;border-radius:var(--radius-sm);background:var(--success-soft);border:1px solid var(--border);"></div>
+    </div>
+  `;
+
+  function bindDropzone(zoneId, inputId, labelId) {
+    const zone = document.getElementById(zoneId);
+    const input = document.getElementById(inputId);
+    const label = document.getElementById(labelId);
+    zone.onclick = () => input.click();
+    zone.ondragover = (e) => { e.preventDefault(); zone.classList.add('dragover'); };
+    zone.ondragleave = () => zone.classList.remove('dragover');
+    zone.ondrop = (e) => {
+      e.preventDefault();
+      zone.classList.remove('dragover');
+      if (e.dataTransfer.files?.length) {
+        input.files = e.dataTransfer.files;
+        label.textContent = e.dataTransfer.files[0].name;
+      }
+    };
+    input.onchange = () => {
+      if (input.files?.[0]) label.textContent = input.files[0].name;
+    };
+  }
+
+  bindDropzone('jsonDrop', 'jsonFileInput', 'jsonFileName');
+  bindDropzone('zipDrop', 'zipFileInput', 'zipFileName');
+
+  document.getElementById('ghostImportForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const jsonFile = document.getElementById('jsonFileInput').files?.[0];
+    const zipFile = document.getElementById('zipFileInput').files?.[0];
+    if (!jsonFile && !zipFile) {
+      return showToast('Sélectionnez au moins un fichier .json ou .zip.', 'error');
+    }
+
+    const mode = document.getElementById('importMode').value;
+    if (mode === 'replace' && !confirm('Attention : cela remplacera tous vos articles et tags existants. Continuer ?')) {
+      return;
+    }
+
+    const btn = document.getElementById('runImportBtn');
+    btn.disabled = true;
+    btn.textContent = 'Importation en cours...';
+
+    const fd = new FormData();
+    if (jsonFile) fd.append('jsonFile', jsonFile);
+    if (zipFile) fd.append('imagesZip', zipFile);
+    fd.append('mode', mode);
+    fd.append('importSettings', document.getElementById('optSettings').checked ? 'true' : 'false');
+    fd.append('importUsers', document.getElementById('optUsers').checked ? 'true' : 'false');
+
+    try {
+      const res = await api('/api/admin/import/ghost', { method: 'POST', body: fd });
+      const resultEl = document.getElementById('importResult');
+      resultEl.classList.remove('hidden');
+      const s = res.stats;
+      resultEl.innerHTML = `
+        <strong style="color:var(--success);">Importation réussie !</strong>
+        <ul style="margin:8px 0 0;padding-left:20px;font-size:14px;">
+          ${s ? `
+            <li>Version Ghost détectée : <code>${esc(s.ghostVersion)}</code></li>
+            <li>Articles importés : <strong>${s.postsImported}</strong></li>
+            <li>Pages importées : <strong>${s.pagesImported}</strong></li>
+            <li>Tags importés : <strong>${s.tagsImported}</strong></li>
+            <li>Auteurs importés : <strong>${s.usersImported}</strong></li>
+            <li>Paramètres importés : <strong>${s.settingsImported}</strong></li>
+          ` : ''}
+          <li>Images extraites : <strong>${res.imagesExtracted}</strong></li>
+        </ul>
+      `;
+      showToast('Base Ghost importée avec succès !');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Lancer l'importation Ghost";
+    }
+  });
+}
+
+// ==================== SETTINGS ====================
+
+async function renderSettings(main) {
+  const { settings } = await api('/api/admin/settings');
+  const prefs = window.GPTheme.get();
+  let activeSiteTheme = settings.site_theme === 'bento' ? 'editorial' : (settings.site_theme || 'editorial');
+  let activeHomeLayout = settings.home_layout === 'list' ? 'list' : 'grid';
+  let activeCardBorder = ['thin', 'bold', 'floating'].includes(settings.card_border) ? settings.card_border : 'thin';
+  let activeCyberBg = settings.cyber_bg || 'grid';
+  const cyberUserVal = settings.cyber_user || 'zarev';
+  const cyberCmdVal = settings.cyber_cmd || 'sudo rm -rf /*';
+
+  const carouselEnabled = settings.carousel_enabled !== 'false';
+  const carouselCount = settings.carousel_count || '5';
+  const carouselAutoplay = settings.carousel_autoplay !== 'false';
+  const carouselInterval = settings.carousel_interval || '5';
+  const carouselTransition = settings.carousel_transition || 'slide';
+  const carouselArrows = settings.carousel_arrows !== 'false';
+  const carouselDots = settings.carousel_dots !== 'false';
+  const carouselPauseHover = settings.carousel_pause_hover !== 'false';
+
+  const homeLayouts = [
+    { id: 'grid', name: 'Grille + À la une', desc: 'Carrousel ou carte À la une en haut + grille 3 colonnes.' },
+    { id: 'list', name: 'Liste Éditoriale', desc: 'Cartes horizontales 16:9 centrées, lecture rapide.' }
+  ];
+
+  const cyberBgs = [
+    { id: 'grid', name: 'Grille Matricielle', desc: 'Carreaux techniques fins 28×28px' },
+    { id: 'dots', name: 'Points Radar', desc: 'Trame de micro-points lumineux' },
+    { id: 'circuit', name: 'Circuit PCB', desc: 'Pistes et nœuds de carte mère' },
+    { id: 'hex', name: 'Hexagones Cyber', desc: 'Maillage nid d\'abeille HUD' },
+    { id: 'scanlines', name: 'Scanlines CRT', desc: 'Lignes de moniteur terminal' },
+    { id: 'matrix', name: 'Filigrane Matrix', desc: 'Colonnes binaires 01 discrètes' }
+  ];
+
+  const themes = [
+    {
+      id: 'editorial',
+      name: 'Éditorial Tech',
+      tag: 'Équilibré',
+      desc: 'Magazine tech moderne, en-tête vitré, carte À la une et grille 3 colonnes.'
+    },
+    {
+      id: 'cyber',
+      name: 'Cyber Terminal',
+      tag: 'Hacker · Vert futuriste',
+      desc: 'Noir carbone, fond configurable, accents vert néon, touches monospace et HUD terminal.'
+    },
+    {
+      id: 'minimal',
+      name: 'Minimal Épuré',
+      tag: 'Sobre · Chaleureux',
+      desc: 'Tons papier & charbon doux, ombres diffuses sans cadres froids et lisibilité maximale.'
+    }
+  ];
+
+  const allPresets = window.GPTheme.parsePresets(settings.theme_presets);
+  const activePreset = window.GPTheme.resolvePreset(activeSiteTheme, allPresets, settings);
+  const activeThemeMeta = themes.find(t => t.id === activeSiteTheme) || themes[0];
+
+  const accentSwatches = [
+    { id: 'cyber', label: 'Vert Cyber', color: '#00ff88' },
+    { id: 'violet', label: 'Violet', color: '#8b5cf6' },
+    { id: 'indigo', label: 'Indigo', color: '#6366f1' },
+    { id: 'sky', label: 'Sky', color: '#38bdf8' },
+    { id: 'emerald', label: 'Emerald', color: '#10b981' },
+    { id: 'amber', label: 'Amber', color: '#f59e0b' },
+    { id: 'rose', label: 'Rose', color: '#f43f5e' }
+  ];
+
+  const codeStyles = [
+    { id: 'terminal', label: 'Terminal (Pastilles)' },
+    { id: 'editorial', label: 'Éditorial sobre' },
+    { id: 'cyber', label: 'Cyber / Néon' },
+    { id: 'minimal', label: 'Minimal discret' }
+  ];
+
+  const radiusChoices = [
+    { id: '10', label: 'Discret (10 px)' },
+    { id: '16', label: 'Équilibré (16 px)' },
+    { id: '20', label: 'Doux / Belginux (20 px)' }
+  ];
+
+  const heroBgChoices = [
+    { id: 'solid', name: 'Sobre (Uni)', desc: 'Fond pur sans motif' },
+    { id: 'glow', name: 'Halo doux', desc: 'Lueur subtile couleur accent' },
+    ...cyberBgs
+  ];
+
+  main.innerHTML = `
+    <div class="admin-topbar">
+      <h1>Paramètres</h1>
+      <a href="/" target="_blank" rel="noopener" class="btn btn-sm">Voir le site public ↗</a>
+    </div>
+
+    <div class="form-grid" style="max-width:860px;">
+      <div class="card form-grid">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Thème du site public</h2>
+            <p class="muted" style="margin:4px 0 0;font-size:13.5px;">Choisissez l'apparence globale affichée à tous les visiteurs.</p>
+          </div>
+          <a href="/" target="_blank" rel="noopener" class="btn btn-sm">Prévisualiser ↗</a>
+        </div>
+
+        <div class="theme-picker-grid" id="themePickerGrid">
+          ${themes.map(t => `
+            <button type="button" class="theme-option ${activeSiteTheme === t.id ? 'active' : ''}" data-pick-theme="${t.id}">
+              <div class="theme-preview theme-preview-${t.id}" aria-hidden="true">
+                <div class="tp-bar"><span></span><span></span><span></span></div>
+                ${t.id === 'cyber' ? '<div class="tp-prompt">$ belginux --live</div>' : ''}
+                <div class="tp-body">
+                  <div class="tp-hero"></div>
+                  <div class="tp-cards"><span></span><span></span><span></span></div>
+                </div>
+              </div>
+              <div class="theme-option-info">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <strong>${esc(t.name)}</strong>
+                  <span class="badge ${activeSiteTheme === t.id ? 'badge-success' : 'badge-neutral'}">${activeSiteTheme === t.id ? 'Actif' : esc(t.tag)}</span>
+                </div>
+                <p>${esc(t.desc)}</p>
+              </div>
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="cyber-bg-section" style="margin-top:8px;padding-top:18px;border-top:1px solid var(--border);">
+          <div style="margin-bottom:12px;">
+            <h3 style="margin:0;font-size:15px;">Disposition des articles (Page d'accueil)</h3>
+            <p class="muted" style="margin:3px 0 0;font-size:13px;">Compatible avec les 3 thèmes : choisissez comment organiser vos articles sur l'accueil.</p>
+          </div>
+          <div class="layout-picker-grid">
+            ${homeLayouts.map(l => `
+              <button type="button" class="layout-option ${activeHomeLayout === l.id ? 'active' : ''}" data-pick-layout="${l.id}">
+                <div class="layout-preview layout-preview-${l.id}" aria-hidden="true">
+                  ${l.id === 'grid'
+                    ? '<div class="lp-feat"></div><div class="lp-row3"><span></span><span></span><span></span></div>'
+                    : '<div class="lp-list"><span></span><span></span><span></span></div>'}
+                </div>
+                <div class="cyber-bg-meta">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <strong>${esc(l.name)}</strong>
+                    ${activeHomeLayout === l.id ? '<span class="badge badge-success" style="font-size:10.5px;padding:1px 7px;">Actif</span>' : ''}
+                  </div>
+                  <span>${esc(l.desc)}</span>
+                </div>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="cyber-bg-section form-grid" style="margin-top:8px;padding-top:18px;border-top:1px solid var(--border);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h3 style="margin:0;font-size:15.5px;">Personnaliser : <span style="color:var(--accent);">${esc(activeThemeMeta.name)}</span></h3>
+              <p class="muted" style="margin:3px 0 0;font-size:13px;">Ces réglages sont enregistrés <strong>uniquement pour ce thème</strong> (chaque thème garde son propre profil).</p>
+            </div>
+            <button type="button" class="btn btn-sm" id="resetThemePresetBtn">Réinitialiser ce thème</button>
+          </div>
+
+          <div class="form-group">
+            <label>Couleur d'accent</label>
+            <div class="accent-swatch-row">
+              ${accentSwatches.map(sw => `
+                <button type="button" class="accent-swatch-btn ${activePreset.accent === sw.id ? 'active' : ''}" data-preset-accent="${sw.id}">
+                  <span class="accent-swatch-dot" style="background:${sw.color};"></span>
+                  <span>${esc(sw.label)}</span>
+                </button>
+              `).join('')}
+              <label class="accent-swatch-btn ${activePreset.accent === 'custom' ? 'active' : ''}" style="cursor:pointer;">
+                <input type="color" id="customAccentInput" value="${esc(activePreset.custom_accent || '#8b5cf6')}" style="width:18px;height:18px;border:none;padding:0;background:none;cursor:pointer;">
+                <span>Libre (${esc(activePreset.custom_accent || '#8b5cf6')})</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Style des cartes d'articles</label>
+            <div class="border-picker-grid">
+              <button type="button" class="layout-option ${activePreset.card_border === 'thin' ? 'active' : ''}" data-preset-border="thin">
+                <div class="layout-preview" style="padding:0;overflow:hidden;" aria-hidden="true">
+                  <div style="height:44px;background:var(--accent-soft);border-bottom:1px solid var(--border);"></div>
+                  <div style="flex:1;background:var(--bg-elevated);"></div>
+                </div>
+                <div class="cyber-bg-meta">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <strong>Bord à bord</strong>
+                    ${activePreset.card_border === 'thin' ? '<span class="badge badge-success" style="font-size:10.5px;padding:1px 7px;">Actif</span>' : ''}
+                  </div>
+                  <span>Image collée aux bords, contour 1px discret.</span>
+                </div>
+              </button>
+              <button type="button" class="layout-option ${activePreset.card_border === 'bold' ? 'active' : ''}" data-preset-border="bold">
+                <div class="layout-preview" style="padding:10px;background:var(--bg-elevated);" aria-hidden="true">
+                  <div style="height:36px;border-radius:8px;background:var(--accent-soft);border:1px solid var(--border-strong);"></div>
+                  <div style="height:10px;width:70%;border-radius:4px;background:var(--surface-hover);"></div>
+                </div>
+                <div class="cyber-bg-meta">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <strong>Encadrées (Belginux)</strong>
+                    ${activePreset.card_border === 'bold' ? '<span class="badge badge-success" style="font-size:10.5px;padding:1px 7px;">Actif</span>' : ''}
+                  </div>
+                  <span>Marge passe-partout + coins arrondis.</span>
+                </div>
+              </button>
+              <button type="button" class="layout-option ${activePreset.card_border === 'floating' ? 'active' : ''}" data-preset-border="floating">
+                <div class="layout-preview" style="padding:10px;background:#22252b;" aria-hidden="true">
+                  <div style="flex:1;border-radius:10px;background:#17191d;box-shadow:0 8px 18px rgba(0,0,0,0.48);"></div>
+                </div>
+                <div class="cyber-bg-meta">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <strong>Flottantes (Détachées)</strong>
+                    ${activePreset.card_border === 'floating' ? '<span class="badge badge-success" style="font-size:10.5px;padding:1px 7px;">Actif</span>' : ''}
+                  </div>
+                  <span>Cartes mates sans bordure, ombre raffinée.</span>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Corps des articles (Feuille de lecture)</label>
+            <div class="preset-pill-row" style="align-items:center;">
+              <button type="button" class="preset-pill-btn ${(activePreset.article_surface || 'sheet') === 'sheet' ? 'active' : ''}" data-preset-article-surface="sheet">Feuille détachée (Belginux)</button>
+              <button type="button" class="preset-pill-btn ${activePreset.article_surface === 'transparent' ? 'active' : ''}" data-preset-article-surface="transparent">Ouvert (fond de page)</button>
+              ${(activePreset.article_surface || 'sheet') === 'sheet' ? `
+                <label class="accent-swatch-btn ${activePreset.article_bg_custom ? 'active' : ''}" style="cursor:pointer;" title="Choisir une couleur de fond personnalisée pour la feuille d'article">
+                  <input type="color" id="customArticleBgInput" value="${esc(activePreset.article_bg_custom || '#17191d')}" style="width:18px;height:18px;border:none;padding:0;background:none;cursor:pointer;">
+                  <span>${activePreset.article_bg_custom ? `Teinte (${esc(activePreset.article_bg_custom)})` : 'Teinte auto'}</span>
+                </label>
+                ${activePreset.article_bg_custom ? '<button type="button" class="btn btn-ghost btn-sm" id="resetArticleBgBtn">Réinit. auto</button>' : ''}
+              ` : ''}
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Style des blocs de code (cadres « Copier »)</label>
+              <div class="preset-pill-row">
+                ${codeStyles.map(cs => `
+                  <button type="button" class="preset-pill-btn ${activePreset.code_style === cs.id ? 'active' : ''}" data-preset-code="${cs.id}">${esc(cs.label)}</button>
+                `).join('')}
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;cursor:pointer;color:var(--text);">
+                <input type="checkbox" id="presetCodeLines" ${activePreset.code_lines ? 'checked' : ''}> Afficher les numéros de ligne (blocs ≥ 4 lignes)
+              </label>
+            </div>
+
+            <div class="form-group">
+              <label>Arrondi global des cadres</label>
+              <div class="preset-pill-row">
+                ${radiusChoices.map(r => `
+                  <button type="button" class="preset-pill-btn ${String(activePreset.radius) === r.id ? 'active' : ''}" data-preset-radius="${r.id}">${esc(r.label)}</button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+              <label style="margin:0;">Fond du Hero</label>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="muted" style="font-size:12px;">Prompt :</span>
+                <input type="text" id="cyberUserInput" class="input" style="width:90px;padding:5px 8px;font-family:var(--mono);font-size:12.5px;" value="${esc(cyberUserVal)}" placeholder="zarev">
+                <input type="text" id="cyberCmdInput" class="input" style="width:160px;padding:5px 8px;font-family:var(--mono);font-size:12.5px;" value="${esc(cyberCmdVal)}" placeholder="sudo rm -rf /*">
+                <button type="button" class="btn btn-sm" id="saveCyberUserBtn">OK</button>
+              </div>
+            </div>
+            <div class="preset-pill-row">
+              ${heroBgChoices.map(bg => `
+                <button type="button" class="preset-pill-btn ${activePreset.hero_bg === bg.id ? 'active' : ''}" data-preset-hero-bg="${bg.id}" title="${esc(bg.desc)}">${esc(bg.name)}</button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
+        <form id="carouselSettingsForm" class="cyber-bg-section form-grid" style="margin-top:8px;padding-top:18px;border-top:1px solid var(--border);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h3 style="margin:0;font-size:15px;">Carrousel « À la une » (Articles mis en avant)</h3>
+              <p class="muted" style="margin:3px 0 0;font-size:13px;">Affiche uniquement vos articles cochés <strong>« Mettre en avant (À la une) »</strong> dans la disposition Grille.</p>
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;cursor:pointer;">
+              <input type="checkbox" id="carEnabled" ${carouselEnabled ? 'checked' : ''}> Activer le carrousel
+            </label>
+          </div>
+
+          <div class="form-row-3">
+            <div class="form-group">
+              <label for="carCount">Nombre d'articles max</label>
+              <select id="carCount" class="select">
+                ${['3', '5', '7', '10'].map(v => `<option value="${v}" ${carouselCount === v ? 'selected' : ''}>${v} articles</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="carTransition">Style de transition</label>
+              <select id="carTransition" class="select">
+                <option value="slide" ${carouselTransition === 'slide' ? 'selected' : ''}>Glissement fluide (Slide)</option>
+                <option value="slide-fade" ${carouselTransition === 'slide-fade' ? 'selected' : ''}>Glissement + Fondu (Slide Fade)</option>
+                <option value="fade" ${carouselTransition === 'fade' ? 'selected' : ''}>Fondu enchaîné (Fade)</option>
+                <option value="zoom" ${carouselTransition === 'zoom' ? 'selected' : ''}>Zoom cinématique (Zoom)</option>
+                <option value="blur" ${carouselTransition === 'blur' ? 'selected' : ''}>Flou cinématique (Blur)</option>
+                <option value="flip" ${carouselTransition === 'flip' ? 'selected' : ''}>Perspective 3D (Flip)</option>
+                <option value="reveal" ${carouselTransition === 'reveal' ? 'selected' : ''}>Révélation / Scan (Reveal)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="carInterval">Temps entre glissements</label>
+              <select id="carInterval" class="select">
+                ${['3', '5', '7', '10', '15'].map(v => `<option value="${v}" ${carouselInterval === v ? 'selected' : ''}>${v} secondes</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:16px;font-size:13.5px;">
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;"><input type="checkbox" id="carAutoplay" ${carouselAutoplay ? 'checked' : ''}> Défilement automatique</label>
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;"><input type="checkbox" id="carArrows" ${carouselArrows ? 'checked' : ''}> Afficher les flèches ‹ ›</label>
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;"><input type="checkbox" id="carDots" ${carouselDots ? 'checked' : ''}> Indicateurs & barre de progression</label>
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;"><input type="checkbox" id="carPauseHover" ${carouselPauseHover ? 'checked' : ''}> Pause au survol</label>
+          </div>
+
+          <div>
+            <button type="submit" class="btn btn-primary btn-sm">Enregistrer les options du carrousel</button>
+          </div>
+        </form>
+      </div>
+
+      <form id="siteSettingsForm" class="card form-grid">
+        <h2 style="margin:0;font-size:17px;">Général</h2>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="setTitle">Titre du site</label>
+            <input type="text" id="setTitle" class="input" value="${esc(settings.title)}">
+          </div>
+          <div class="form-group">
+            <label for="setPerPage">Articles par page</label>
+            <input type="number" id="setPerPage" class="input" min="1" max="50" value="${esc(settings.posts_per_page || '12')}">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="setDesc">Description</label>
+          <input type="text" id="setDesc" class="input" value="${esc(settings.description)}">
+        </div>
+        <div class="form-group">
+          <label for="setLogo">URL du logo (optionnel)</label>
+          <input type="text" id="setLogo" class="input" placeholder="/content/images/logo.png" value="${esc(settings.logo)}">
+        </div>
+        <div>
+          <button type="submit" class="btn btn-primary">Enregistrer les paramètres</button>
+        </div>
+      </form>
+
+      <div class="card form-grid" id="navSettingsCard">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Menu de navigation</h2>
+            <p class="muted" style="margin:4px 0 0;font-size:13.5px;">Liens affichés dans l'en-tête du site public (les 6 premiers sont visibles directement, les suivants dans « Plus ▾ »).</p>
+          </div>
+          <button type="button" class="btn btn-sm" id="addNavItemBtn">+ Ajouter un lien</button>
+        </div>
+        <div id="navEditorList" class="form-grid" style="gap:8px;"></div>
+        <div>
+          <button type="button" class="btn btn-primary" id="saveNavBtn">Enregistrer le menu</button>
+        </div>
+      </div>
+
+      <div class="card form-grid">
+        <h2 style="margin:0;font-size:17px;">Apparence</h2>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="uiMode">Mode d'affichage</label>
+            <select id="uiMode" class="select">
+              <option value="auto" ${(prefs.mode || 'auto') === 'auto' ? 'selected' : ''}>Auto (système)</option>
+              <option value="dark" ${prefs.mode === 'dark' ? 'selected' : ''}>Sombre</option>
+              <option value="light" ${prefs.mode === 'light' ? 'selected' : ''}>Clair</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="uiAccent">Couleur d'accent</label>
+            <select id="uiAccent" class="select">
+              <option value="violet" ${(prefs.accent || settings.accent_color || 'violet') === 'violet' ? 'selected' : ''}>Violet</option>
+              <option value="indigo" ${(prefs.accent || settings.accent_color) === 'indigo' ? 'selected' : ''}>Indigo</option>
+              <option value="sky" ${(prefs.accent || settings.accent_color) === 'sky' ? 'selected' : ''}>Sky</option>
+              <option value="emerald" ${(prefs.accent || settings.accent_color) === 'emerald' ? 'selected' : ''}>Emerald</option>
+              <option value="amber" ${(prefs.accent || settings.accent_color) === 'amber' ? 'selected' : ''}>Amber</option>
+              <option value="rose" ${(prefs.accent || settings.accent_color) === 'rose' ? 'selected' : ''}>Rose</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <form id="codeInjectionForm" class="card form-grid">
+        <div>
+          <h2 style="margin:0;font-size:17px;">Injection de code (Site public)</h2>
+          <p class="muted" style="margin:4px 0 0;font-size:13.5px;">Ajoutez des balises dans le <code>&lt;head&gt;</code> (Google Search Console, analytics Umami/Plausible...) ou avant <code>&lt;/body&gt;</code>.</p>
+        </div>
+        <div class="form-group">
+          <label for="ciHead">En-tête du site (&lt;head&gt;)</label>
+          <textarea id="ciHead" class="textarea textarea-mono" style="min-height:110px;" placeholder='<meta name="google-site-verification" content="..." />'>${esc(settings.codeinjection_head)}</textarea>
+        </div>
+        <div class="form-group">
+          <label for="ciFoot">Pied de page (avant &lt;/body&gt;)</label>
+          <textarea id="ciFoot" class="textarea textarea-mono" style="min-height:90px;" placeholder="<script ...></script>">${esc(settings.codeinjection_foot)}</textarea>
+        </div>
+        <div>
+          <button type="submit" class="btn btn-primary">Enregistrer l'injection de code</button>
+        </div>
+      </form>
+
+      <form id="passwordForm" class="card form-grid">
+        <div>
+          <h2 style="margin:0;font-size:17px;">Sécurité — Compte administrateur</h2>
+          <p class="muted" style="margin:4px 0 0;font-size:13.5px;">Modifiez votre email de connexion, votre nom ou votre mot de passe avant la mise en production.</p>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="accEmail">Email administrateur</label>
+            <input type="email" id="accEmail" class="input" value="${esc(currentUser?.email || '')}" required>
+          </div>
+          <div class="form-group">
+            <label for="accName">Nom affiché</label>
+            <input type="text" id="accName" class="input" value="${esc(currentUser?.name || '')}" required>
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="curPass">Mot de passe actuel (requis pour valider)</label>
+            <input type="password" id="curPass" class="input" autocomplete="current-password" required>
+          </div>
+          <div class="form-group">
+            <label for="newPass">Nouveau mot de passe (optionnel, min. 8 car.)</label>
+            <input type="password" id="newPass" class="input" minlength="8" autocomplete="new-password" placeholder="Laisser vide pour ne pas changer">
+          </div>
+        </div>
+        <div>
+          <button type="submit" class="btn btn-primary">Mettre à jour le compte</button>
+        </div>
+      </form>
+
+      <div class="card form-grid" id="twoFaCard">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Sécurité — Authentification à deux facteurs (2FA / TOTP)</h2>
+            <p class="muted" style="margin:4px 0 0;font-size:13.5px;">Protégez l'accès admin avec une application TOTP (Ente Auth, Bitwarden, Authy, Google Authenticator, 1Password...).</p>
+          </div>
+          ${currentUser?.totp_enabled
+            ? '<span class="badge badge-success" style="font-size:12px;padding:4px 10px;">Activée</span>'
+            : '<span class="badge" style="font-size:12px;padding:4px 10px;">Désactivée</span>'}
+        </div>
+
+        <div id="twoFaBody">
+          ${currentUser?.totp_enabled ? `
+            <p class="muted" style="margin:0 0 14px;font-size:13.5px;">
+              La double authentification est active sur votre compte.
+              Codes de récupération restants : <strong>${currentUser.recovery_codes_left ?? 0}</strong>.
+            </p>
+            <form id="disable2faForm" class="form-grid">
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="dis2faPass">Mot de passe actuel</label>
+                  <input type="password" id="dis2faPass" class="input" required autocomplete="current-password">
+                </div>
+                <div class="form-group">
+                  <label for="dis2faCode">Code 2FA (ou code de récupération)</label>
+                  <input type="text" id="dis2faCode" class="input" required placeholder="123456" style="font-family:var(--mono);">
+                </div>
+              </div>
+              <div>
+                <button type="submit" class="btn btn-danger">Désactiver la 2FA</button>
+              </div>
+            </form>
+          ` : `
+            <div>
+              <button type="button" class="btn btn-primary" id="start2faBtn">Configurer la 2FA (QR Code)</button>
+            </div>
+            <div id="twoFaSetupBox" class="hidden" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border);"></div>
+          `}
+        </div>
+      </div>
+    </div>
+  `;
+
+  async function saveActivePreset(patch, toastMsg) {
+    const nextPresets = {
+      ...allPresets,
+      [activeSiteTheme]: { ...activePreset, ...patch }
+    };
+    const merged = nextPresets[activeSiteTheme];
+    try {
+      await api('/api/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ theme_presets: JSON.stringify(nextPresets) })
+      });
+      window.GPTheme.set({
+        siteTheme: activeSiteTheme,
+        accent: merged.accent,
+        customAccent: merged.custom_accent,
+        cardBorder: merged.card_border,
+        articleSurface: merged.article_surface,
+        articleBgCustom: merged.article_bg_custom,
+        codeStyle: merged.code_style,
+        codeLines: merged.code_lines,
+        radius: merged.radius,
+        heroBg: merged.hero_bg,
+        cyberBg: merged.hero_bg
+      });
+      if (toastMsg) showToast(toastMsg);
+      renderSettings(main);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  main.querySelectorAll('[data-pick-theme]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const chosen = btn.dataset.pickTheme;
+      try {
+        await api('/api/admin/settings', {
+          method: 'PUT',
+          body: JSON.stringify({ site_theme: chosen })
+        });
+        const chosenPreset = window.GPTheme.resolvePreset(chosen, allPresets, settings);
+        window.GPTheme.set({
+          siteTheme: chosen,
+          accent: chosenPreset.accent,
+          customAccent: chosenPreset.custom_accent,
+          cardBorder: chosenPreset.card_border,
+          articleSurface: chosenPreset.article_surface,
+          articleBgCustom: chosenPreset.article_bg_custom,
+          codeStyle: chosenPreset.code_style,
+          codeLines: chosenPreset.code_lines,
+          radius: chosenPreset.radius,
+          heroBg: chosenPreset.hero_bg,
+          cyberBg: chosenPreset.hero_bg
+        });
+        const label = themes.find(t => t.id === chosen)?.name || chosen;
+        showToast(`Thème « ${label} » activé avec son profil personnalisé.`);
+        renderSettings(main);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  main.querySelectorAll('[data-pick-layout]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const chosen = btn.dataset.pickLayout;
+      try {
+        await api('/api/admin/settings', {
+          method: 'PUT',
+          body: JSON.stringify({ home_layout: chosen })
+        });
+        const label = homeLayouts.find(l => l.id === chosen)?.name || chosen;
+        showToast(`Disposition « ${label} » activée.`);
+        renderSettings(main);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  main.querySelectorAll('[data-preset-accent]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      saveActivePreset({ accent: btn.dataset.presetAccent }, `Couleur d'accent mise à jour pour ${activeThemeMeta.name}.`);
+    });
+  });
+
+  document.getElementById('customAccentInput')?.addEventListener('change', (e) => {
+    saveActivePreset({ accent: 'custom', custom_accent: e.target.value }, `Couleur personnalisée ${e.target.value} appliquée à ${activeThemeMeta.name}.`);
+  });
+
+  main.querySelectorAll('[data-preset-border]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const labels = { thin: 'Bord à bord', bold: 'Encadrées (Belginux)', floating: 'Flottantes (Détachées)' };
+      saveActivePreset({ card_border: btn.dataset.presetBorder }, `Cartes « ${labels[btn.dataset.presetBorder]} » pour ${activeThemeMeta.name}.`);
+    });
+  });
+
+  main.querySelectorAll('[data-preset-article-surface]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const v = btn.dataset.presetArticleSurface;
+      const label = v === 'sheet' ? 'Feuille détachée (Belginux)' : 'Ouvert (fond de page)';
+      saveActivePreset({ article_surface: v }, `Corps des articles « ${label} » pour ${activeThemeMeta.name}.`);
+    });
+  });
+
+  document.getElementById('customArticleBgInput')?.addEventListener('change', (e) => {
+    saveActivePreset({ article_surface: 'sheet', article_bg_custom: e.target.value }, `Teinte du corps d'article ${e.target.value} appliquée à ${activeThemeMeta.name}.`);
+  });
+
+  document.getElementById('resetArticleBgBtn')?.addEventListener('click', () => {
+    saveActivePreset({ article_bg_custom: '' }, `Teinte automatique rétablie pour ${activeThemeMeta.name}.`);
+  });
+
+  main.querySelectorAll('[data-preset-code]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const label = codeStyles.find(c => c.id === btn.dataset.presetCode)?.label || btn.dataset.presetCode;
+      saveActivePreset({ code_style: btn.dataset.presetCode }, `Blocs de code « ${label} » pour ${activeThemeMeta.name}.`);
+    });
+  });
+
+  document.getElementById('presetCodeLines')?.addEventListener('change', (e) => {
+    saveActivePreset({ code_lines: e.target.checked }, e.target.checked ? 'Numéros de ligne activés.' : 'Numéros de ligne masqués.');
+  });
+
+  main.querySelectorAll('[data-preset-radius]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      saveActivePreset({ radius: btn.dataset.presetRadius }, `Arrondi ${btn.dataset.presetRadius} px appliqué à ${activeThemeMeta.name}.`);
+    });
+  });
+
+  main.querySelectorAll('[data-preset-hero-bg]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const label = heroBgChoices.find(b => b.id === btn.dataset.presetHeroBg)?.name || btn.dataset.presetHeroBg;
+      saveActivePreset({ hero_bg: btn.dataset.presetHeroBg }, `Fond du Hero « ${label} » pour ${activeThemeMeta.name}.`);
+    });
+  });
+
+  document.getElementById('resetThemePresetBtn')?.addEventListener('click', async () => {
+    const nextPresets = { ...allPresets };
+    delete nextPresets[activeSiteTheme];
+    try {
+      await api('/api/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ theme_presets: JSON.stringify(nextPresets) })
+      });
+      const def = window.GPTheme.defaults[activeSiteTheme];
+      window.GPTheme.set({
+        siteTheme: activeSiteTheme,
+        accent: def.accent,
+        customAccent: def.custom_accent,
+        cardBorder: def.card_border,
+        codeStyle: def.code_style,
+        codeLines: def.code_lines,
+        radius: def.radius,
+        heroBg: def.hero_bg,
+        cyberBg: def.hero_bg
+      });
+      showToast(`Thème « ${activeThemeMeta.name} » réinitialisé par défaut.`);
+      renderSettings(main);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('carouselSettingsForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          carousel_enabled: document.getElementById('carEnabled').checked ? 'true' : 'false',
+          carousel_count: document.getElementById('carCount').value,
+          carousel_transition: document.getElementById('carTransition').value,
+          carousel_interval: document.getElementById('carInterval').value,
+          carousel_autoplay: document.getElementById('carAutoplay').checked ? 'true' : 'false',
+          carousel_arrows: document.getElementById('carArrows').checked ? 'true' : 'false',
+          carousel_dots: document.getElementById('carDots').checked ? 'true' : 'false',
+          carousel_pause_hover: document.getElementById('carPauseHover').checked ? 'true' : 'false'
+        })
+      });
+      showToast('Options du carrousel enregistrées !');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('saveCyberUserBtn')?.addEventListener('click', async () => {
+    const val = document.getElementById('cyberUserInput').value.trim() || 'zarev';
+    const cmd = document.getElementById('cyberCmdInput').value.trim() || 'sudo rm -rf /*';
+    try {
+      await api('/api/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ cyber_user: val, cyber_cmd: cmd })
+      });
+      showToast(`Prompt mis à jour : ${val}@...:~$ ${cmd}`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('siteSettingsForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          title: document.getElementById('setTitle').value,
+          description: document.getElementById('setDesc').value,
+          logo: document.getElementById('setLogo').value,
+          posts_per_page: document.getElementById('setPerPage').value,
+          accent_color: document.getElementById('uiAccent').value
+        })
+      });
+      showToast('Paramètres enregistrés.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  // Navigation menu editor
+  let navItemsState = Array.isArray(settings.navigation) && settings.navigation.length
+    ? settings.navigation.map(it => ({ label: String(it.label || ''), url: String(it.url || '') }))
+    : [{ label: 'Accueil', url: '/' }];
+
+  function renderNavEditor() {
+    const listEl = document.getElementById('navEditorList');
+    if (!listEl) return;
+    if (!navItemsState.length) {
+      listEl.innerHTML = '<p class="muted" style="margin:0;font-size:13px;">Aucun lien dans le menu. Cliquez sur « + Ajouter un lien ».</p>';
+      return;
+    }
+    listEl.innerHTML = navItemsState.map((item, idx) => `
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <input type="text" class="input" data-nav-label="${idx}" value="${esc(item.label)}" placeholder="Libellé (ex: Tutoriels)" style="flex:1;min-width:140px;">
+        <input type="text" class="input" data-nav-url="${idx}" value="${esc(item.url)}" placeholder="/tag/docker/ ou https://..." style="flex:1.4;min-width:180px;font-family:var(--mono);font-size:13px;">
+        <div style="display:flex;gap:4px;">
+          <button type="button" class="btn btn-sm" data-nav-up="${idx}" ${idx === 0 ? 'disabled' : ''} title="Monter">↑</button>
+          <button type="button" class="btn btn-sm" data-nav-down="${idx}" ${idx === navItemsState.length - 1 ? 'disabled' : ''} title="Descendre">↓</button>
+          <button type="button" class="btn btn-danger btn-sm" data-nav-del="${idx}" title="Supprimer">×</button>
+        </div>
+      </div>
+    `).join('');
+
+    listEl.querySelectorAll('[data-nav-label]').forEach(inp => {
+      inp.addEventListener('input', () => { navItemsState[Number(inp.dataset.navLabel)].label = inp.value; });
+    });
+    listEl.querySelectorAll('[data-nav-url]').forEach(inp => {
+      inp.addEventListener('input', () => { navItemsState[Number(inp.dataset.navUrl)].url = inp.value; });
+    });
+    listEl.querySelectorAll('[data-nav-up]').forEach(btn => {
+      btn.onclick = () => {
+        const i = Number(btn.dataset.navUp);
+        if (i <= 0) return;
+        [navItemsState[i - 1], navItemsState[i]] = [navItemsState[i], navItemsState[i - 1]];
+        renderNavEditor();
+      };
+    });
+    listEl.querySelectorAll('[data-nav-down]').forEach(btn => {
+      btn.onclick = () => {
+        const i = Number(btn.dataset.navDown);
+        if (i >= navItemsState.length - 1) return;
+        [navItemsState[i], navItemsState[i + 1]] = [navItemsState[i + 1], navItemsState[i]];
+        renderNavEditor();
+      };
+    });
+    listEl.querySelectorAll('[data-nav-del]').forEach(btn => {
+      btn.onclick = () => {
+        navItemsState.splice(Number(btn.dataset.navDel), 1);
+        renderNavEditor();
+      };
+    });
+  }
+  renderNavEditor();
+
+  document.getElementById('addNavItemBtn').onclick = () => {
+    navItemsState.push({ label: '', url: '/' });
+    renderNavEditor();
+  };
+
+  document.getElementById('saveNavBtn').onclick = async () => {
+    const cleaned = navItemsState
+      .map(it => ({ label: it.label.trim(), url: it.url.trim() }))
+      .filter(it => it.label && it.url);
+    if (!cleaned.length) {
+      return showToast('Ajoutez au moins un lien avec un libellé et une URL.', 'error');
+    }
+    try {
+      await api('/api/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ navigation: cleaned })
+      });
+      navItemsState = cleaned;
+      renderNavEditor();
+      showToast('Menu de navigation enregistré.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  document.getElementById('uiMode').addEventListener('change', (e) => {
+    window.GPTheme.set({ mode: e.target.value });
+  });
+  document.getElementById('uiAccent').addEventListener('change', (e) => {
+    window.GPTheme.set({ accent: e.target.value });
+  });
+
+  document.getElementById('codeInjectionForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          codeinjection_head: document.getElementById('ciHead').value,
+          codeinjection_foot: document.getElementById('ciFoot').value
+        })
+      });
+      showToast('Injection de code enregistrée.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('passwordForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api('/api/auth/account', {
+        method: 'PUT',
+        body: JSON.stringify({
+          email: document.getElementById('accEmail').value.trim(),
+          name: document.getElementById('accName').value.trim(),
+          currentPassword: document.getElementById('curPass').value,
+          newPassword: document.getElementById('newPass').value
+        })
+      });
+      if (res.user) currentUser = res.user;
+      document.getElementById('curPass').value = '';
+      document.getElementById('newPass').value = '';
+      showToast('Compte administrateur mis à jour.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('start2faBtn')?.addEventListener('click', async () => {
+    const box = document.getElementById('twoFaSetupBox');
+    try {
+      const data = await api('/api/auth/2fa/setup', { method: 'POST' });
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start;">
+          <div style="background:#ffffff;padding:10px;border-radius:12px;border:1px solid var(--border);flex-shrink:0;">
+            <img src="${data.qrDataUrl}" alt="QR Code 2FA" style="display:block;width:190px;height:190px;">
+          </div>
+          <div style="flex:1;min-width:240px;" class="form-grid">
+            <div>
+              <strong style="font-size:14.5px;">1. Scannez ce QR Code</strong>
+              <p class="muted" style="margin:4px 0 8px;font-size:13px;">Ou saisissez manuellement la clé secrète :</p>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <code style="padding:6px 10px;border-radius:8px;background:var(--bg-elevated);border:1px solid var(--border);font-size:12.5px;letter-spacing:0.06em;word-break:break-all;">${esc(data.secret)}</code>
+                <button type="button" class="btn btn-sm" id="copy2faSecretBtn">Copier</button>
+              </div>
+            </div>
+            <form id="enable2faForm" class="form-grid">
+              <strong style="font-size:14.5px;">2. Confirmez avec un code</strong>
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="en2faPass">Mot de passe actuel</label>
+                  <input type="password" id="en2faPass" class="input" required autocomplete="current-password">
+                </div>
+                <div class="form-group">
+                  <label for="en2faCode">Code à 6 chiffres</label>
+                  <input type="text" id="en2faCode" class="input" required inputmode="numeric" autocomplete="one-time-code" placeholder="123456" style="font-family:var(--mono);letter-spacing:0.12em;">
+                </div>
+              </div>
+              <div>
+                <button type="submit" class="btn btn-primary">Activer la 2FA</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('copy2faSecretBtn').onclick = async () => {
+        try {
+          await copyTextToClipboard(data.secret);
+          showToast('Clé secrète copiée.');
+        } catch {
+          showToast('Impossible de copier automatiquement.', 'error');
+        }
+      };
+
+      document.getElementById('enable2faForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const res = await api('/api/auth/2fa/enable', {
+            method: 'POST',
+            body: JSON.stringify({
+              currentPassword: document.getElementById('en2faPass').value,
+              code: document.getElementById('en2faCode').value
+            })
+          });
+          currentUser.totp_enabled = true;
+          currentUser.recovery_codes_left = (res.recoveryCodes || []).length;
+          showToast('Authentification 2FA activée ! Conservez vos codes de récupération.');
+          const body = document.getElementById('twoFaBody');
+          const codesText = (res.recoveryCodes || []).join('\n');
+          body.innerHTML = `
+            <div style="padding:16px;border-radius:12px;background:var(--bg-elevated);border:1px solid var(--border-strong);">
+              <strong style="font-size:15px;">Codes de récupération (à enregistrer maintenant)</strong>
+              <p class="muted" style="margin:4px 0 12px;font-size:13px;">Chaque code est à usage unique et vous permet de vous connecter si vous perdez votre téléphone. Ils ne seront plus affichés ensuite.</p>
+              <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:14px;">
+                ${(res.recoveryCodes || []).map(c => `<code style="padding:7px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--border);text-align:center;font-size:13.5px;letter-spacing:0.06em;">${esc(c)}</code>`).join('')}
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-sm" id="copyRecoveryBtn">Copier tous les codes</button>
+                <button type="button" class="btn btn-sm" id="done2faBtn">J'ai sauvegardé mes codes</button>
+              </div>
+            </div>
+          `;
+          document.getElementById('copyRecoveryBtn').onclick = async () => {
+            try {
+              await copyTextToClipboard(codesText);
+              showToast('Codes de récupération copiés.');
+            } catch {
+              showToast('Impossible de copier automatiquement.', 'error');
+            }
+          };
+          document.getElementById('done2faBtn').onclick = () => renderSettings(main);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('disable2faForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/auth/2fa/disable', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: document.getElementById('dis2faPass').value,
+          code: document.getElementById('dis2faCode').value
+        })
+      });
+      currentUser.totp_enabled = false;
+      currentUser.recovery_codes_left = 0;
+      showToast('Authentification 2FA désactivée.');
+      renderSettings(main);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+// ==================== BOOT ====================
+
+(async () => {
+  try {
+    const res = await api('/api/auth/me');
+    if (res.authenticated) {
+      currentUser = res.user;
+      renderShell();
+      navigate('dashboard');
+    } else {
+      renderLogin();
+    }
+  } catch {
+    renderLogin();
+  }
+})();

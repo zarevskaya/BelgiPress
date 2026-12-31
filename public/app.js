@@ -1,0 +1,1852 @@
+const appEl = document.getElementById('app');
+const siteTitleEl = document.getElementById('siteTitle');
+const siteBrandEl = document.getElementById('siteBrand');
+const siteNavEl = document.getElementById('siteNav');
+const mobileNavDrawer = document.getElementById('mobileNavDrawer');
+const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+const footerBrandEl = document.getElementById('footerBrand');
+const footerTitleEl = document.getElementById('footerTitle');
+const footerDescEl = document.getElementById('footerDesc');
+const footerTagsEl = document.getElementById('footerTags');
+const footerCopyEl = document.getElementById('footerCopy');
+const progressBar = document.getElementById('readingProgress');
+const backToTopBtn = document.getElementById('backToTop');
+
+// Command Palette elements
+const cmdPalette = document.getElementById('cmdPalette');
+const cmdInput = document.getElementById('cmdInput');
+const cmdResults = document.getElementById('cmdResults');
+const cmdCloseBtn = document.getElementById('cmdCloseBtn');
+
+// Lightbox elements
+const lightbox = document.getElementById('lightbox');
+const lightboxImg = document.getElementById('lightboxImg');
+const lightboxCaption = document.getElementById('lightboxCaption');
+const lightboxClose = document.getElementById('lightboxClose');
+
+let siteData = { settings: {}, tags: [], pages: [] };
+let searchTimeout = null;
+let scrollSpyCleanup = null;
+let carouselCleanup = null;
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  const ok = document.execCommand('copy');
+  ta.remove();
+  if (!ok) throw new Error('Copy failed');
+}
+
+const ICON_CAL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
+const ICON_CLOCK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+
+function esc(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatDate(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric'
+    });
+  } catch {
+    return '';
+  }
+}
+
+function renderTagBadge(t, asLink = false) {
+  const color = t.accent_color && /^#[0-9a-fA-F]{3,8}$/.test(t.accent_color) ? t.accent_color : '';
+  const styleAttr = color ? ` style="--tag-color:${esc(color)}"` : '';
+  const cls = color ? 'badge badge-colored' : 'badge';
+  const dot = color ? '<span class="tag-dot" aria-hidden="true"></span>' : '';
+  if (asLink) {
+    return `<a href="/tag/${esc(t.slug)}/" class="${cls}"${styleAttr}>${dot}${esc(t.name)}</a>`;
+  }
+  return `<span class="${cls}"${styleAttr}>${dot}${esc(t.name)}</span>`;
+}
+
+function renderTagPill(t, activeSlug) {
+  const color = t.accent_color && /^#[0-9a-fA-F]{3,8}$/.test(t.accent_color) ? t.accent_color : '';
+  const styleAttr = color ? ` style="--tag-color:${esc(color)}"` : '';
+  const cls = `tag-pill ${activeSlug === t.slug ? 'active' : ''} ${color ? 'tag-pill-colored' : ''}`;
+  const dot = color ? '<span class="tag-dot" aria-hidden="true"></span>' : '';
+  return `<a href="/tag/${esc(t.slug)}/" class="${cls}"${styleAttr}>${dot}${esc(t.name)} <span class="count">${t.post_count}</span></a>`;
+}
+function shortSiteTitle(title) {
+  if (!title) return 'BelgiPress';
+  return title.split(' - ')[0].trim();
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Erreur réseau');
+  return res.json();
+}
+
+function handleBrokenImg(img, label) {
+  const wrap = img.parentElement;
+  if (!wrap) return;
+  const div = document.createElement('div');
+  div.className = 'img-placeholder';
+  div.textContent = label || 'Article';
+  img.replaceWith(div);
+}
+window.__gpImgFallback = handleBrokenImg;
+
+async function loadSite() {
+  siteData = await fetchJson('/api/public/site');
+  const s = siteData.settings || {};
+  const displayName = shortSiteTitle(s.title);
+  siteTitleEl.textContent = displayName;
+  footerTitleEl.textContent = s.title || 'BelgiPress';
+  footerDescEl.textContent = s.description || 'Publication indépendante propulsée par BelgiPress.';
+  footerCopyEl.textContent = `© ${new Date().getFullYear()} ${displayName} · BelgiPress v1.0.0`;
+
+  if (s.logo) {
+    siteBrandEl.innerHTML = `<img src="${esc(s.logo)}" alt="${esc(displayName)}" onerror="this.style.display='none'"><span>${esc(displayName)}</span>`;
+    footerBrandEl.innerHTML = `<img src="${esc(s.logo)}" alt="${esc(displayName)}" onerror="this.style.display='none'"><strong>${esc(displayName)}</strong>`;
+  }
+  const siteTheme = s.site_theme === 'bento' ? 'editorial' : (s.site_theme || 'editorial');
+  const preset = window.GPTheme.resolvePreset(siteTheme, s.theme_presets, s);
+  window.GPTheme.set({
+    siteTheme,
+    accent: preset.accent,
+    customAccent: preset.custom_accent,
+    cardBorder: preset.card_border,
+    articleSurface: preset.article_surface,
+    articleBgCustom: preset.article_bg_custom,
+    codeStyle: preset.code_style,
+    codeLines: preset.code_lines,
+    radius: preset.radius,
+    heroBg: preset.hero_bg,
+    cyberBg: preset.hero_bg
+  });
+
+  // Clean navigation: 6 primary items + "Plus ▾" dropdown for the rest
+  const navItems = Array.isArray(s.navigation) && s.navigation.length
+    ? s.navigation
+    : [{ label: 'Accueil', url: '/' }];
+
+  const primaryNav = navItems.slice(0, 6);
+  const overflowNav = navItems.slice(6);
+
+  const linkTag = (item) => {
+    const isExternal = /^https?:\/\//i.test(item.url);
+    return `<a href="${esc(item.url)}" ${isExternal ? 'target="_blank" rel="noopener"' : ''}>${esc(item.label)}</a>`;
+  };
+
+  let navHtml = primaryNav.map(linkTag).join('');
+  if (overflowNav.length) {
+    navHtml += `
+      <div class="nav-more" id="navMore">
+        <button type="button" class="nav-more-btn" id="navMoreBtn" aria-expanded="false">Plus ▾</button>
+        <div class="nav-more-menu hidden" id="navMoreMenu">
+          ${overflowNav.map(linkTag).join('')}
+        </div>
+      </div>
+    `;
+  }
+  siteNavEl.innerHTML = navHtml;
+  mobileNavDrawer.innerHTML = navItems.map(linkTag).join('');
+
+  const navMoreBtn = document.getElementById('navMoreBtn');
+  const navMoreMenu = document.getElementById('navMoreMenu');
+  if (navMoreBtn && navMoreMenu) {
+    navMoreBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = navMoreMenu.classList.toggle('hidden');
+      navMoreBtn.setAttribute('aria-expanded', String(!open));
+    });
+    document.addEventListener('click', () => {
+      navMoreMenu.classList.add('hidden');
+      navMoreBtn.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  // Footer popular tags
+  const popTags = (siteData.tags || []).slice(0, 8);
+  footerTagsEl.innerHTML = popTags.length
+    ? popTags.map(t => {
+        const c = t.accent_color && /^#[0-9a-fA-F]{3,8}$/.test(t.accent_color) ? t.accent_color : '';
+        return `<a href="/tag/${esc(t.slug)}/" class="footer-tag-pill ${c ? 'tag-pill-colored' : ''}"${c ? ` style="--tag-color:${esc(c)}"` : ''}>${c ? '<span class="tag-dot" aria-hidden="true"></span>' : ''}${esc(t.name)}</a>`;
+      }).join('')
+    : '<span class="muted">Aucun tag</span>';
+}
+
+function updateActiveNav() {
+  const current = window.location.pathname.replace(/\/+$/, '') || '/';
+  document.querySelectorAll('.site-nav a, .mobile-nav-drawer a').forEach(a => {
+    const href = (a.getAttribute('href') || '').replace(/\/+$/, '') || '/';
+    a.classList.toggle('active', href === current);
+  });
+}
+
+function renderCardMedia(p) {
+  const primaryTag = (p.tags || []).find(t => t.visibility !== 'internal')?.name || 'Article';
+  if (p.feature_image) {
+    return `<img src="${esc(p.feature_image)}" alt="${esc(p.feature_image_alt || p.title)}" loading="lazy" decoding="async" onerror="window.__gpImgFallback(this, '${esc(primaryTag).replace(/'/g, '')}')">`;
+  }
+  return `<div class="img-placeholder">${esc(primaryTag)}</div>`;
+}
+
+function renderSkeletonGrid(count = 6) {
+  return `<div class="posts-grid">${Array.from({ length: count }).map(() => `
+    <div class="skeleton-card" aria-hidden="true">
+      <div class="skeleton-media"></div>
+      <div class="skeleton-body">
+        <div class="skeleton-line short"></div>
+        <div class="skeleton-line title"></div>
+        <div class="skeleton-line"></div>
+        <div class="skeleton-line med"></div>
+      </div>
+    </div>
+  `).join('')}</div>`;
+}
+
+function renderFeaturedCard(p) {
+  const tags = (p.tags || []).filter(t => t.visibility !== 'internal').slice(0, 3)
+    .map(t => renderTagBadge(t)).join('');
+  return `
+    <a class="featured-card" href="/${esc(p.slug)}/">
+      <div class="featured-card-media">
+        ${renderCardMedia(p)}
+      </div>
+      <div class="featured-card-body">
+        <div class="post-card-tags">
+          <span class="badge badge-solid">À la une</span>
+          ${tags}
+        </div>
+        <h2 class="featured-card-title">${esc(p.title)}</h2>
+        ${p.excerpt ? `<p class="featured-card-excerpt">${esc(p.excerpt)}</p>` : ''}
+        <div class="featured-card-footer">
+          <div class="meta-chips">
+            <span class="meta-chip">${ICON_CAL} ${formatDate(p.published_at || p.created_at)}</span>
+            <span class="meta-chip">${ICON_CLOCK} ${p.reading_time || 1} min</span>
+          </div>
+          <span class="read-more-cta">Lire l'article <span class="arrow">→</span></span>
+        </div>
+      </div>
+    </a>
+  `;
+}
+
+const CAROUSEL_TRANSITIONS = ['slide', 'slide-fade', 'fade', 'zoom', 'blur', 'flip', 'reveal'];
+
+function renderFeaturedCarouselHtml(posts, s) {
+  const transition = CAROUSEL_TRANSITIONS.includes(s.carousel_transition) ? s.carousel_transition : 'slide';
+  const showArrows = s.carousel_arrows !== 'false';
+  const showDots = s.carousel_dots !== 'false';
+  const intervalSec = Math.max(2, Math.min(30, Number(s.carousel_interval || 5)));
+
+  const slidesHtml = posts.map((p, idx) => {
+    const tags = (p.tags || []).filter(t => t.visibility !== 'internal').slice(0, 3)
+      .map(t => renderTagBadge(t)).join('');
+    return `
+      <div class="gp-car-slide ${idx === 0 ? 'is-active' : ''}" data-slide="${idx}">
+        <a class="featured-card gp-car-card" href="/${esc(p.slug)}/">
+          <div class="featured-card-media">${renderCardMedia(p)}</div>
+          <div class="featured-card-body">
+            <div class="post-card-tags">
+              <span class="badge badge-solid">À la une</span>
+              ${tags}
+            </div>
+            <h2 class="featured-card-title">${esc(p.title)}</h2>
+            ${p.excerpt ? `<p class="featured-card-excerpt">${esc(p.excerpt)}</p>` : ''}
+            <div class="featured-card-footer">
+              <div class="meta-chips">
+                <span class="meta-chip">${ICON_CAL} ${formatDate(p.published_at || p.created_at)}</span>
+                <span class="meta-chip">${ICON_CLOCK} ${p.reading_time || 1} min</span>
+              </div>
+              <span class="read-more-cta">Lire l'article <span class="arrow">→</span></span>
+            </div>
+          </div>
+        </a>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="gp-carousel gp-car-${transition}" id="featuredCarousel" style="--car-dur:${intervalSec}s">
+      <div class="gp-car-viewport">
+        <div class="gp-car-track" id="gpCarTrack">${slidesHtml}</div>
+      </div>
+      ${showArrows ? `
+        <button type="button" class="gp-car-arrow gp-car-prev" id="gpCarPrev" aria-label="Article précédent">‹</button>
+        <button type="button" class="gp-car-arrow gp-car-next" id="gpCarNext" aria-label="Article suivant">›</button>
+      ` : ''}
+      ${showDots ? `
+        <div class="gp-car-bottom">
+          <div class="gp-car-dots" id="gpCarDots">
+            ${posts.map((_, i) => `<button type="button" class="gp-car-dot ${i === 0 ? 'is-active' : ''}" data-car-dot="${i}" aria-label="Slide ${i + 1}"><span class="gp-car-dot-fill"></span></button>`).join('')}
+          </div>
+          <span class="gp-car-counter" id="gpCarCounter">01 / ${String(posts.length).padStart(2, '0')}</span>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function initFeaturedCarousel(total, s) {
+  if (carouselCleanup) { carouselCleanup(); carouselCleanup = null; }
+  const root = document.getElementById('featuredCarousel');
+  if (!root || total < 2) return;
+
+  const track = document.getElementById('gpCarTrack');
+  const slides = Array.from(root.querySelectorAll('.gp-car-slide'));
+  const dots = Array.from(root.querySelectorAll('[data-car-dot]'));
+  const counter = document.getElementById('gpCarCounter');
+  const transition = CAROUSEL_TRANSITIONS.includes(s.carousel_transition) ? s.carousel_transition : 'slide';
+  const autoplay = s.carousel_autoplay !== 'false';
+  const intervalMs = Math.max(2000, Math.min(30000, Number(s.carousel_interval || 5) * 1000));
+  const pauseHover = s.carousel_pause_hover !== 'false';
+
+  let current = 0;
+  let timer = null;
+  let paused = false;
+
+  function goTo(idx) {
+    current = (idx + total) % total;
+    if (transition === 'slide') {
+      track.style.transform = `translateX(-${current * 100}%)`;
+    }
+    slides.forEach((sl, i) => sl.classList.toggle('is-active', i === current));
+    dots.forEach((d, i) => {
+      d.classList.remove('is-active', 'is-running');
+      if (i === current) {
+        d.classList.add('is-active');
+        void d.offsetWidth;
+        if (autoplay && !paused) d.classList.add('is-running');
+      }
+    });
+    if (counter) {
+      counter.textContent = `${String(current + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
+    }
+  }
+
+  function startTimer() {
+    clearInterval(timer);
+    if (!autoplay || paused) return;
+    dots[current]?.classList.add('is-running');
+    timer = setInterval(() => goTo(current + 1), intervalMs);
+  }
+
+  function stopTimer() {
+    clearInterval(timer);
+    timer = null;
+    dots.forEach(d => d.classList.remove('is-running'));
+  }
+
+  document.getElementById('gpCarPrev')?.addEventListener('click', () => { goTo(current - 1); startTimer(); });
+  document.getElementById('gpCarNext')?.addEventListener('click', () => { goTo(current + 1); startTimer(); });
+  dots.forEach((d, i) => d.addEventListener('click', () => { goTo(i); startTimer(); }));
+
+  if (pauseHover) {
+    root.addEventListener('mouseenter', () => { paused = true; stopTimer(); });
+    root.addEventListener('mouseleave', () => { paused = false; startTimer(); });
+  }
+
+  // Touch swipe on mobile
+  let touchX = 0;
+  root.addEventListener('touchstart', (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+  root.addEventListener('touchend', (e) => {
+    const dx = e.changedTouches[0].clientX - touchX;
+    if (Math.abs(dx) > 45) {
+      goTo(dx < 0 ? current + 1 : current - 1);
+      startTimer();
+    }
+  }, { passive: true });
+
+  goTo(0);
+  startTimer();
+  carouselCleanup = () => stopTimer();
+}
+
+function renderPostCard(p) {
+  const tags = (p.tags || []).filter(t => t.visibility !== 'internal').slice(0, 2)
+    .map(t => renderTagBadge(t)).join('');
+  return `
+    <a class="post-card" href="/${esc(p.slug)}/">
+      <div class="post-card-cover">
+        ${renderCardMedia(p)}
+      </div>
+      <div class="post-card-body">
+        ${tags ? `<div class="post-card-tags">${tags}</div>` : ''}
+        <h2 class="post-card-title">${esc(p.title)}</h2>
+        ${p.excerpt ? `<p class="post-card-excerpt">${esc(p.excerpt)}</p>` : ''}
+        <div class="post-card-meta">
+          <span class="meta-chip">${ICON_CAL} ${formatDate(p.published_at || p.created_at)}</span>
+          <span class="meta-chip">${ICON_CLOCK} ${p.reading_time || 1} min</span>
+        </div>
+      </div>
+    </a>
+  `;
+}
+
+function renderPostListCard(p) {
+  const tags = (p.tags || []).filter(t => t.visibility !== 'internal').slice(0, 3)
+    .map(t => renderTagBadge(t)).join('');
+  return `
+    <a class="post-list-card" href="/${esc(p.slug)}/">
+      <div class="post-list-cover">
+        ${renderCardMedia(p)}
+      </div>
+      <div class="post-list-body">
+        ${tags ? `<div class="post-card-tags">${tags}</div>` : ''}
+        <h2 class="post-list-title">${esc(p.title)}</h2>
+        ${p.excerpt ? `<p class="post-list-excerpt">${esc(p.excerpt)}</p>` : ''}
+        <div class="post-list-meta">
+          <div class="meta-chips">
+            <span class="meta-chip">${ICON_CAL} ${formatDate(p.published_at || p.created_at)}</span>
+            <span class="meta-chip">${ICON_CLOCK} ${p.reading_time || 1} min</span>
+          </div>
+          <span class="read-more-cta">Lire <span class="arrow">→</span></span>
+        </div>
+      </div>
+    </a>
+  `;
+}
+
+function buildPagination(pag) {
+  if (pag.pages <= 1) return '';
+  const nums = [];
+  const cur = pag.page;
+  const total = pag.pages;
+  const add = (n) => { if (!nums.includes(n)) nums.push(n); };
+  add(1);
+  for (let i = Math.max(2, cur - 2); i <= Math.min(total - 1, cur + 2); i++) add(i);
+  if (total > 1) add(total);
+
+  let html = `<div class="pagination">
+    <button class="btn btn-sm" ${cur <= 1 ? 'disabled' : ''} data-page="${cur - 1}">← Précédent</button>`;
+  let last = 0;
+  for (const n of nums) {
+    if (last && n - last > 1) html += `<span class="muted" style="padding:0 4px;">…</span>`;
+    html += `<button class="page-num ${n === cur ? 'active' : ''}" data-page="${n}">${n}</button>`;
+    last = n;
+  }
+  html += `<button class="btn btn-sm" ${cur >= total ? 'disabled' : ''} data-page="${cur + 1}">Suivant →</button></div>`;
+  return html;
+}
+
+async function renderHome(params = {}) {
+  clearArticleObservers();
+  let page = Number(params.page || 1);
+  const tag = params.tag || '';
+  let q = params.q || '';
+  const s = siteData.settings || {};
+  const activeTagObj = tag ? (siteData.tags || []).find(t => t.slug === tag) : null;
+  document.title = activeTagObj ? `${activeTagObj.name} — ${s.title || 'BelgiPress'}` : (s.title || 'BelgiPress');
+
+  const activeTheme = s.site_theme === 'bento' ? 'editorial' : (s.site_theme || 'editorial');
+  const cyberUser = (s.cyber_user || 'zarev').trim() || 'zarev';
+  const cyberCmd = (s.cyber_cmd || 'sudo rm -rf /*').trim() || 'sudo rm -rf /*';
+  const hostSlug = shortSiteTitle(s.title).toLowerCase().replace(/[^a-z0-9]+/g, '') || 'belginux';
+  const eyebrowHtml = `<span class="cyber-prompt">${esc(cyberUser)}@${esc(hostSlug)}:~$</span> <span>${activeTagObj ? `cd ./tags/${esc(activeTagObj.slug)}` : esc(cyberCmd)}</span><span class="cyber-cursor" aria-hidden="true"></span>`;
+
+  appEl.innerHTML = `
+    <section class="site-hero">
+      <div class="container">
+        <div class="hero-top">
+          <div>
+            <div class="hero-eyebrow terminal-eyebrow">${eyebrowHtml}</div>
+            <h1>${esc(activeTagObj ? activeTagObj.name : (s.title || 'BelgiPress'))}</h1>
+            <p>${esc(activeTagObj?.description || s.description || '')}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="posts-section">
+      <div class="container" id="postsContainer">
+        ${renderSkeletonGrid(6)}
+      </div>
+    </section>
+  `;
+
+  function buildTagFilterDropdown(totalCount) {
+    const tags = siteData.tags || [];
+    if (!tags.length) return `<span>${totalCount} article${totalCount > 1 ? 's' : ''}</span>`;
+    const activeColor = activeTagObj?.accent_color && /^#[0-9a-fA-F]{3,8}$/.test(activeTagObj.accent_color) ? activeTagObj.accent_color : '';
+    return `
+      <div class="section-controls">
+        <span class="section-count">${totalCount} article${totalCount > 1 ? 's' : ''}</span>
+        <div class="tag-dropdown" id="tagDropdown">
+          <button type="button" class="tag-dropdown-btn" id="tagDropdownBtn" aria-expanded="false">
+            ${activeColor ? `<span class="tag-dot" style="--tag-color:${esc(activeColor)}"></span>` : ''}
+            <span>${activeTagObj ? esc(activeTagObj.name) : 'Tags'}</span>
+            <span aria-hidden="true">▾</span>
+          </button>
+          <div class="tag-dropdown-menu hidden" id="tagDropdownMenu">
+            <a href="/" class="tag-dd-item ${!tag ? 'active' : ''}">
+              <span>Tous les articles</span>
+            </a>
+            ${tags.map(t => {
+              const c = t.accent_color && /^#[0-9a-fA-F]{3,8}$/.test(t.accent_color) ? t.accent_color : '';
+              return `<a href="/tag/${esc(t.slug)}/" class="tag-dd-item ${tag === t.slug ? 'active' : ''}">
+                <span style="display:flex;align-items:center;gap:8px;">${c ? `<span class="tag-dot" style="--tag-color:${esc(c)}"></span>` : ''}${esc(t.name)}</span>
+                <span class="muted" style="font-size:12px;">${t.post_count}</span>
+              </a>`;
+            }).join('')}
+            <a href="/tag/" class="tag-dd-item tag-dd-all">Voir tous les tags →</a>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  let reqSeq = 0;
+
+  async function loadPosts(showSkel = false) {
+    const seq = ++reqSeq;
+    const container = document.getElementById('postsContainer');
+    if (!container) return;
+    if (showSkel) container.innerHTML = renderSkeletonGrid(6);
+
+    const limit = Number(s.posts_per_page || 12);
+    const homeLayout = s.home_layout === 'list' ? 'list' : 'grid';
+    const isSpotlight = page === 1 && !tag && !q;
+    const carouselOn = s.carousel_enabled !== 'false';
+    const carouselCount = Math.max(2, Math.min(10, Number(s.carousel_count || 5)));
+
+    const fetchLimit = (isSpotlight && homeLayout === 'grid')
+      ? Math.min(50, limit + (carouselOn ? carouselCount : 1))
+      : limit;
+    const qs = new URLSearchParams({ page: String(page), limit: String(fetchLimit) });
+    if (tag) qs.set('tag', tag);
+    if (q) qs.set('q', q);
+
+    const [data, featData] = await Promise.all([
+      fetchJson(`/api/public/posts?${qs.toString()}`),
+      isSpotlight && homeLayout === 'grid' && carouselOn
+        ? fetchJson(`/api/public/posts?featured=1&limit=${carouselCount}`)
+        : Promise.resolve({ posts: [] })
+    ]);
+    if (seq !== reqSeq) return;
+
+    const allPosts = data.posts || [];
+    const featuredList = featData.posts || [];
+    const useCarousel = isSpotlight && homeLayout === 'grid' && carouselOn && featuredList.length >= 2;
+    const useListLayout = homeLayout === 'list';
+    const singleFeatured = !useCarousel && !useListLayout && isSpotlight
+      ? (featuredList[0] || allPosts[0] || null)
+      : null;
+
+    let gridPosts = allPosts;
+    if (useCarousel) {
+      const carIds = new Set(featuredList.map(p => p.id));
+      gridPosts = allPosts.filter(p => !carIds.has(p.id)).slice(0, limit);
+    } else if (singleFeatured) {
+      gridPosts = allPosts.filter(p => p.id !== singleFeatured.id).slice(0, limit);
+    }
+
+    let bodyHtml = '';
+    if (!allPosts.length) {
+      bodyHtml = `
+        <div class="empty-state">
+          <h2>Aucun article trouvé</h2>
+          <p>${q ? 'Essayez avec un autre mot-clé.' : 'Aucun article publié pour le moment.'}</p>
+          ${q ? `<button class="btn btn-sm" id="resetSearchBtn" style="margin-top:10px;">Réinitialiser la recherche</button>` : ''}
+        </div>
+      `;
+    } else if (useListLayout) {
+      bodyHtml = `
+        <div class="posts-list-wrap">
+          <div class="section-heading">
+            <span>${q ? `Résultats pour « ${esc(q)} »` : (activeTagObj ? `Articles dans ${esc(activeTagObj.name)}` : 'Derniers articles')}</span>
+            ${buildTagFilterDropdown(data.pagination.total)}
+          </div>
+          <div class="posts-list">${allPosts.map(renderPostListCard).join('')}</div>
+          ${buildPagination(data.pagination)}
+        </div>
+      `;
+    } else {
+      bodyHtml = `
+        ${useCarousel ? renderFeaturedCarouselHtml(featuredList, s) : (singleFeatured ? renderFeaturedCard(singleFeatured) : '')}
+        <div class="section-heading">
+          <span>${q ? `Résultats pour « ${esc(q)} »` : (activeTagObj ? `Articles dans ${esc(activeTagObj.name)}` : 'Derniers articles')}</span>
+          ${buildTagFilterDropdown(data.pagination.total)}
+        </div>
+        <div class="posts-grid">${gridPosts.map(renderPostCard).join('')}</div>
+        ${buildPagination(data.pagination)}
+      `;
+    }
+
+    container.innerHTML = bodyHtml;
+    if (useCarousel) initFeaturedCarousel(featuredList.length, s);
+
+    const ddBtn = document.getElementById('tagDropdownBtn');
+    const ddMenu = document.getElementById('tagDropdownMenu');
+    if (ddBtn && ddMenu) {
+      ddBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const hidden = ddMenu.classList.toggle('hidden');
+        ddBtn.setAttribute('aria-expanded', String(!hidden));
+      });
+      document.addEventListener('click', () => {
+        ddMenu.classList.add('hidden');
+        ddBtn.setAttribute('aria-expanded', 'false');
+      });
+    }
+
+    const resetBtn = document.getElementById('resetSearchBtn');
+    if (resetBtn) {
+      resetBtn.onclick = () => {
+        q = '';
+        page = 1;
+        const input = document.getElementById('searchInput');
+        if (input) { input.value = ''; input.focus(); }
+        loadPosts(true);
+      };
+    }
+
+    container.querySelectorAll('[data-page]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetPage = Number(btn.dataset.page);
+        if (targetPage >= 1 && targetPage <= data.pagination.pages) {
+          page = targetPage;
+          loadPosts(true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      });
+    });
+  }
+
+  await loadPosts(false);
+}
+
+async function renderTagsDirectory() {
+  clearArticleObservers();
+  const s = siteData.settings || {};
+  document.title = `Tags — ${s.title || 'BelgiPress'}`;
+  const tags = siteData.tags || [];
+  appEl.innerHTML = `
+    <section class="site-hero">
+      <div class="container">
+        <div class="hero-eyebrow">Explorer par thème</div>
+        <h1>Tous les tags (${tags.length})</h1>
+        <p>Parcourez l'ensemble des thématiques et tutoriels du site.</p>
+      </div>
+    </section>
+    <section class="posts-section">
+      <div class="container">
+        <div class="tags-directory">
+          ${tags.map(t => {
+            const c = t.accent_color && /^#[0-9a-fA-F]{3,8}$/.test(t.accent_color) ? t.accent_color : '';
+            return `
+            <a class="tag-dir-card ${c ? 'tag-dir-colored' : ''}" href="/tag/${esc(t.slug)}/"${c ? ` style="--tag-color:${esc(c)}"` : ''}>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <h3 style="display:flex;align-items:center;gap:8px;">${c ? '<span class="tag-dot" aria-hidden="true"></span>' : ''}${esc(t.name)}</h3>
+                <span class="badge">${t.post_count}</span>
+              </div>
+              ${t.description ? `<p>${esc(t.description)}</p>` : `<p>Voir les ${t.post_count} articles associés →</p>`}
+            </a>`;
+          }).join('')}
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+// Auto-detect language for imported Ghost code blocks without language-xxx class
+function detectCodeLanguage(rawText) {
+  const t = String(rawText || '').trim();
+  if (!t) return 'code';
+  if (/^#!\/(?:usr\/bin\/env\s+)?(?:ba|z|a|da)?sh\b/m.test(t)) return 'bash';
+  if (/^\s*(?:FROM|ARG)\s+\S+/m.test(t) && /^\s*(?:RUN|COPY|ADD|WORKDIR|EXPOSE|CMD|ENTRYPOINT|ENV)\s+/m.test(t)) return 'dockerfile';
+  if (/^\s*(?:server|http|events|upstream)\s*\{/m.test(t) || /\b(?:proxy_pass|server_name|listen\s+\d+)\b/.test(t)) return 'nginx';
+  if (/^[\[{][\s\S]*[\]}]$/.test(t) && /"[^"]+"\s*:/.test(t)) return 'json';
+  if (/^\s*(?:services|version|networks|volumes)\s*:/m.test(t) || (/^\s*[\w.-]+\s*:\s*\S+/m.test(t) && /^\s{2,}(?:image|ports|volumes|environment|restart|container_name|depends_on|command)\s*:/m.test(t))) return 'yaml';
+  if (/^\s*(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE)\b/i.test(t)) return 'sql';
+  if (/^<!DOCTYPE\s+html|^<(?:html|head|body|div|section|script|meta|link)\b/i.test(t)) return 'html';
+  const nonEmptyLines = t.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+  if (nonEmptyLines.length >= 1 && nonEmptyLines.every(l => /^[A-Z][A-Z0-9_]*=/.test(l))) return 'env';
+  if (/^(?:\$\s*)?(?:sudo\s+)?(?:docker(?:-compose)?|wget|curl|apt(?:-get)?|apk|dnf|yum|pacman|systemctl|service|git|cd|mkdir|rm|cp|mv|ls|chmod|chown|nano|vim|vi|cat|echo|export|source|rsync|ssh|scp|ufw|iptables|nginx|certbot|openssl|tar|unzip|zip|grep|sed|awk|tail|head|journalctl|crontab|npm|npx|yarn|pnpm|node|python3?|pip3?|bash|sh|chmod|tee|ln|find|df|du|free|htop|ps|kill|ip|ss|ping|dig|nslookup|wg|tailscale|proxmox|qm|pct)\b/m.test(t)) return 'bash';
+  if (nonEmptyLines.length >= 2 && nonEmptyLines.filter(l => /^\s*-?\s*[\w.-]+\s*:(?:\s|$)/.test(l)).length >= Math.ceil(nonEmptyLines.length * 0.6)) return 'yaml';
+  return 'code';
+}
+
+function normalizeLangMeta(rawLang) {
+  const l = String(rawLang || 'code').toLowerCase().trim();
+  const map = {
+    bash: { id: 'bash', label: 'bash', dot: '#34d399' },
+    sh: { id: 'bash', label: 'sh', dot: '#34d399' },
+    shell: { id: 'bash', label: 'shell', dot: '#34d399' },
+    zsh: { id: 'bash', label: 'zsh', dot: '#34d399' },
+    yaml: { id: 'yaml', label: 'yaml', dot: '#c084fc' },
+    yml: { id: 'yaml', label: 'yml', dot: '#c084fc' },
+    dockerfile: { id: 'dockerfile', label: 'dockerfile', dot: '#38bdf8' },
+    docker: { id: 'dockerfile', label: 'docker', dot: '#38bdf8' },
+    nginx: { id: 'nginx', label: 'nginx', dot: '#4ade80' },
+    json: { id: 'json', label: 'json', dot: '#fbbf24' },
+    env: { id: 'env', label: '.env', dot: '#fb923c' },
+    ini: { id: 'env', label: 'ini', dot: '#fb923c' },
+    js: { id: 'js', label: 'javascript', dot: '#facc15' },
+    javascript: { id: 'js', label: 'javascript', dot: '#facc15' },
+    ts: { id: 'js', label: 'typescript', dot: '#60a5fa' },
+    sql: { id: 'sql', label: 'sql', dot: '#f472b6' },
+    html: { id: 'html', label: 'html', dot: '#fb7185' },
+    css: { id: 'css', label: 'css', dot: '#38bdf8' },
+    python: { id: 'python', label: 'python', dot: '#60a5fa' },
+    py: { id: 'python', label: 'python', dot: '#60a5fa' }
+  };
+  return map[l] || { id: l || 'code', label: l || 'code', dot: 'var(--accent)' };
+}
+
+// Single-pass zero-CDN syntax highlighter (no overlapping regex corruption)
+function highlightCode(text, lang) {
+  const l = normalizeLangMeta(lang).id;
+  if (l === 'code') return esc(text);
+
+  if (l === 'yaml') {
+    return text.split('\n').map(line => {
+      if (/^\s*#/.test(line)) return `<span class="syn-com">${esc(line)}</span>`;
+      const m = line.match(/^(\s*(?:-\s+)?)([\w.-]+)(\s*:)(.*)$/);
+      if (m) {
+        const [, indent, key, colon, rest] = m;
+        return `${esc(indent)}<span class="syn-key">${esc(key)}</span><span class="syn-punct">${esc(colon)}</span>${highlightYamlValue(rest)}`;
+      }
+      const listM = line.match(/^(\s*-\s+)(.*)$/);
+      if (listM) {
+        return `<span class="syn-punct">${esc(listM[1])}</span>${highlightYamlValue(listM[2])}`;
+      }
+      return highlightYamlValue(line);
+    }).join('\n');
+  }
+
+  if (l === 'env') {
+    return text.split('\n').map(line => {
+      if (/^\s*#/.test(line)) return `<span class="syn-com">${esc(line)}</span>`;
+      const m = line.match(/^(\s*[A-Za-z_][\w.-]*)(=)(.*)$/);
+      if (m) return `<span class="syn-key">${esc(m[1])}</span><span class="syn-punct">=</span><span class="syn-str">${esc(m[3])}</span>`;
+      return esc(line);
+    }).join('\n');
+  }
+
+  if (l === 'bash') {
+    const tokenRe = /(#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:[^'\\]|\\.)*')|(\$\{[^}]+\}|\$[A-Za-z_]\w*)|(\s--?[A-Za-z0-9][\w-]*)|(\b(?:sudo|docker(?:-compose)?|compose|wget|curl|apt(?:-get)?|apk|systemctl|service|git|cd|mkdir|rm|cp|mv|ls|chmod|chown|nano|vim|cat|echo|export|source|rsync|ssh|scp|ufw|nginx|certbot|openssl|tar|unzip|grep|sed|awk|tail|journalctl|crontab|npm|npx|node|python3?|pip3?|bash|sh|tee|ln|find|qm|pct)\b)|(&&|\|\||\|>>?|>>?)/g;
+    return highlightByRegex(text, tokenRe, (m) => {
+      if (m[1]) return `<span class="syn-com">${esc(m[1])}</span>`;
+      if (m[2]) return `<span class="syn-str">${esc(m[2])}</span>`;
+      if (m[3]) return `<span class="syn-num">${esc(m[3])}</span>`;
+      if (m[4]) return `<span class="syn-flag">${esc(m[4])}</span>`;
+      if (m[5]) return `<span class="syn-kw">${esc(m[5])}</span>`;
+      if (m[6]) return `<span class="syn-punct">${esc(m[6])}</span>`;
+      return esc(m[0]);
+    });
+  }
+
+  if (l === 'dockerfile') {
+    const tokenRe = /(#[^\n]*)|("(?:\\.|[^"\\])*"|'[^']*')|(\$\{[^}]+\}|\$[A-Za-z_]\w*)|(\b(?:FROM|AS|RUN|CMD|LABEL|EXPOSE|ENV|ADD|COPY|ENTRYPOINT|VOLUME|USER|WORKDIR|ARG|HEALTHCHECK|SHELL)\b)/g;
+    return highlightByRegex(text, tokenRe, (m) => {
+      if (m[1]) return `<span class="syn-com">${esc(m[1])}</span>`;
+      if (m[2]) return `<span class="syn-str">${esc(m[2])}</span>`;
+      if (m[3]) return `<span class="syn-num">${esc(m[3])}</span>`;
+      if (m[4]) return `<span class="syn-kw">${esc(m[4])}</span>`;
+      return esc(m[0]);
+    });
+  }
+
+  if (l === 'nginx') {
+    const tokenRe = /(#[^\n]*)|("(?:\\.|[^"\\])*"|'[^']*')|(\$[A-Za-z_]\w*)|(\b(?:server|location|http|events|upstream|listen|server_name|root|index|proxy_pass|proxy_set_header|proxy_http_version|ssl_certificate|ssl_certificate_key|return|rewrite|try_files|include|add_header|client_max_body_size)\b)|(\b\d+[kmgKMG]?\b)/g;
+    return highlightByRegex(text, tokenRe, (m) => {
+      if (m[1]) return `<span class="syn-com">${esc(m[1])}</span>`;
+      if (m[2]) return `<span class="syn-str">${esc(m[2])}</span>`;
+      if (m[3]) return `<span class="syn-num">${esc(m[3])}</span>`;
+      if (m[4]) return `<span class="syn-kw">${esc(m[4])}</span>`;
+      if (m[5]) return `<span class="syn-num">${esc(m[5])}</span>`;
+      return esc(m[0]);
+    });
+  }
+
+  if (l === 'json') {
+    const tokenRe = /("(?:\\.|[^"\\])*")(\s*:)|("(?:\\.|[^"\\])*")|(\b(?:true|false|null)\b)|(-?\b\d+(?:\.\d+)?\b)/g;
+    return highlightByRegex(text, tokenRe, (m) => {
+      if (m[1]) return `<span class="syn-key">${esc(m[1])}</span><span class="syn-punct">${esc(m[2])}</span>`;
+      if (m[3]) return `<span class="syn-str">${esc(m[3])}</span>`;
+      if (m[4]) return `<span class="syn-kw">${esc(m[4])}</span>`;
+      if (m[5]) return `<span class="syn-num">${esc(m[5])}</span>`;
+      return esc(m[0]);
+    });
+  }
+
+  if (l === 'js' || l === 'python' || l === 'sql') {
+    const tokenRe = /(\/\/[^\n]*|--[^\n]*|#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(\b(?:const|let|var|function|return|async|await|if|else|for|while|try|catch|import|from|export|class|def|True|False|None|true|false|null|SELECT|FROM|WHERE|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|JOIN|ON|ORDER|BY|LIMIT|AND|OR|AS)\b)|(\b\d+(?:\.\d+)?\b)/g;
+    return highlightByRegex(text, tokenRe, (m) => {
+      if (m[1]) return `<span class="syn-com">${esc(m[1])}</span>`;
+      if (m[2]) return `<span class="syn-str">${esc(m[2])}</span>`;
+      if (m[3]) return `<span class="syn-kw">${esc(m[3])}</span>`;
+      if (m[4]) return `<span class="syn-num">${esc(m[4])}</span>`;
+      return esc(m[0]);
+    });
+  }
+
+  return esc(text);
+}
+
+function highlightYamlValue(val) {
+  if (!val) return '';
+  const tokenRe = /(#[^\n]*)|("(?:\\.|[^"\\])*"|'[^']*')|(\$\{[^}]+\})|(\b(?:true|false|null|yes|no|unless-stopped|always|on-failure)\b)|(\b\d+(?::\d+)?\b)/g;
+  return highlightByRegex(val, tokenRe, (m) => {
+    if (m[1]) return `<span class="syn-com">${esc(m[1])}</span>`;
+    if (m[2]) return `<span class="syn-str">${esc(m[2])}</span>`;
+    if (m[3]) return `<span class="syn-num">${esc(m[3])}</span>`;
+    if (m[4]) return `<span class="syn-kw">${esc(m[4])}</span>`;
+    if (m[5]) return `<span class="syn-num">${esc(m[5])}</span>`;
+    return esc(m[0]);
+  });
+}
+
+function highlightByRegex(text, regex, renderMatch) {
+  let out = '';
+  let last = 0;
+  let m;
+  regex.lastIndex = 0;
+  while ((m = regex.exec(text)) !== null) {
+    if (m.index > last) out += esc(text.slice(last, m.index));
+    out += renderMatch(m);
+    last = m.index + m[0].length;
+    if (m[0].length === 0) regex.lastIndex++;
+  }
+  if (last < text.length) out += esc(text.slice(last));
+  return out;
+}
+
+const ICON_COPY_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const ICON_CHECK_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+const ICON_WRAP_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 21 6"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><polyline points="16 16 14 18 16 20"/><line x1="3" y1="18" x2="10" y2="18"/></svg>';
+
+function enhanceCodeBlocks(container) {
+  container.querySelectorAll('pre').forEach(pre => {
+    const code = pre.querySelector('code');
+    const rawText = ((code || pre).textContent || '').replace(/\n$/, '');
+    const langMatch = (code?.className || pre.className || '').match(/language-([\w-]+)/i);
+    const detectedLang = langMatch ? langMatch[1] : detectCodeLanguage(rawText);
+    const meta = normalizeLangMeta(detectedLang);
+
+    const lines = rawText.split('\n');
+    const isCompactSingleLine = lines.length === 1 && meta.id === 'bash' && !rawText.trim().startsWith('#');
+    const showLineNums = lines.length >= 4;
+
+    if (code) {
+      const highlighted = meta.id !== 'code' ? highlightCode(rawText, meta.id) : esc(rawText);
+      if (showLineNums) {
+        code.innerHTML = highlighted.split('\n').map((ln, idx) =>
+          `<span class="code-line"><span class="code-ln" aria-hidden="true">${idx + 1}</span><span class="code-lt">${ln || ' '}</span></span>`
+        ).join('');
+        pre.classList.add('has-line-nums');
+      } else {
+        code.innerHTML = highlighted;
+      }
+    }
+
+    const wrapper = document.createElement('div');
+    wrapper.className = isCompactSingleLine ? 'code-block-wrap code-block-compact' : 'code-block-wrap';
+    wrapper.dataset.lang = meta.id;
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'code-copy-btn';
+    copyBtn.setAttribute('aria-label', 'Copier le code');
+    copyBtn.innerHTML = isCompactSingleLine ? ICON_COPY_SVG : `${ICON_COPY_SVG}<span>Copier</span>`;
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await copyTextToClipboard(rawText);
+        copyBtn.innerHTML = isCompactSingleLine ? ICON_CHECK_SVG : `${ICON_CHECK_SVG}<span>Copié</span>`;
+        copyBtn.classList.add('copied');
+        setTimeout(() => {
+          copyBtn.innerHTML = isCompactSingleLine ? ICON_COPY_SVG : `${ICON_COPY_SVG}<span>Copier</span>`;
+          copyBtn.classList.remove('copied');
+        }, 1800);
+      } catch {
+        copyBtn.textContent = 'Erreur';
+        setTimeout(() => {
+          copyBtn.innerHTML = isCompactSingleLine ? ICON_COPY_SVG : `${ICON_COPY_SVG}<span>Copier</span>`;
+        }, 1800);
+      }
+    });
+
+    if (isCompactSingleLine) {
+      const prompt = document.createElement('span');
+      prompt.className = 'code-compact-prompt';
+      prompt.setAttribute('aria-hidden', 'true');
+      prompt.textContent = '$';
+      pre.parentNode.insertBefore(wrapper, pre);
+      wrapper.appendChild(prompt);
+      wrapper.appendChild(pre);
+      wrapper.appendChild(copyBtn);
+      return;
+    }
+
+    const header = document.createElement('div');
+    header.className = 'code-block-header';
+    header.innerHTML = `
+      <div class="code-header-left">
+        <span class="code-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span class="code-lang-pill">
+          <span class="code-lang-dot" style="background:${meta.dot};" aria-hidden="true"></span>
+          <span>${esc(meta.label)}</span>
+          ${showLineNums ? `<span class="code-line-count">· ${lines.length} lignes</span>` : ''}
+        </span>
+      </div>`;
+
+    const actions = document.createElement('div');
+    actions.className = 'code-header-actions';
+
+    const wrapBtn = document.createElement('button');
+    wrapBtn.type = 'button';
+    wrapBtn.className = 'code-copy-btn code-wrap-btn';
+    wrapBtn.title = 'Activer/désactiver le retour à la ligne';
+    wrapBtn.innerHTML = `${ICON_WRAP_SVG}<span>Retour ligne</span>`;
+    wrapBtn.addEventListener('click', () => {
+      const wrapped = pre.classList.toggle('code-wrapped');
+      wrapBtn.classList.toggle('copied', wrapped);
+    });
+
+    if (lines.length >= 2) actions.appendChild(wrapBtn);
+    actions.appendChild(copyBtn);
+    header.appendChild(actions);
+    pre.parentNode.insertBefore(wrapper, pre);
+    wrapper.appendChild(header);
+    wrapper.appendChild(pre);
+  });
+}
+
+function formatMediaTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function buildCustomVideoPlayer(src, poster, caption, initialDuration = '') {
+  const icoPlay = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+  const icoPause = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1"/><rect x="14" y="4" width="5" height="16" rx="1"/></svg>';
+  const icoVol = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+  const icoMute = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+  const icoPip = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><rect x="12" y="10" width="8" height="6" rx="1" fill="currentColor"/></svg>';
+  const icoFs = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>';
+  const icoBack10 = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+  const icoFwd10 = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>';
+
+  const fig = document.createElement('figure');
+  fig.className = 'gp-video-card';
+  fig.innerHTML = `
+    <div class="gp-player is-paused" tabindex="0">
+      <video playsinline preload="metadata"${poster ? ` poster="${esc(poster)}"` : ''}>
+        <source src="${esc(src)}">
+        Votre navigateur ne supporte pas la lecture vidéo HTML5.
+      </video>
+
+      <button type="button" class="gp-player-bigplay" aria-label="Lire la vidéo">
+        <span class="gp-player-bigplay-circle">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 21 12 7 20 7 4"/></svg>
+        </span>
+        ${initialDuration ? `<span class="gp-player-dur-badge">${esc(initialDuration)}</span>` : ''}
+      </button>
+
+      <div class="gp-player-controls">
+        <div class="gp-player-progress" role="slider" aria-label="Progression">
+          <div class="gp-player-progress-track">
+            <div class="gp-player-progress-buf"></div>
+            <div class="gp-player-progress-fill"></div>
+          </div>
+        </div>
+        <div class="gp-player-bar">
+          <div class="gp-player-left">
+            <button type="button" class="gp-pbtn gp-pbtn-play" aria-label="Lecture / Pause" title="Lecture / Pause (Espace)">${icoPlay}</button>
+            <button type="button" class="gp-pbtn gp-pbtn-back" aria-label="Reculer de 10 secondes" title="-10s (←)">${icoBack10}<span>10</span></button>
+            <button type="button" class="gp-pbtn gp-pbtn-fwd" aria-label="Avancer de 10 secondes" title="+10s (→)">${icoFwd10}<span>10</span></button>
+            <span class="gp-player-time"><span class="gp-t-cur">0:00</span> / <span class="gp-t-dur">${esc(initialDuration || '0:00')}</span></span>
+          </div>
+          <div class="gp-player-right">
+            <button type="button" class="gp-pbtn gp-pbtn-rate" title="Vitesse de lecture">1×</button>
+            <div class="gp-player-vol">
+              <button type="button" class="gp-pbtn gp-pbtn-mute" aria-label="Couper le son" title="Muet (M)">${icoVol}</button>
+              <input type="range" class="gp-vol-slider" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+            </div>
+            ${document.pictureInPictureEnabled ? `<button type="button" class="gp-pbtn gp-pbtn-pip" aria-label="Picture-in-Picture" title="Mini-lecteur flottant (PiP)">${icoPip}</button>` : ''}
+            <button type="button" class="gp-pbtn gp-pbtn-fs" aria-label="Plein écran" title="Plein écran (F)">${icoFs}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    ${caption ? `<figcaption>${caption}</figcaption>` : ''}
+  `;
+
+  const player = fig.querySelector('.gp-player');
+  const video = fig.querySelector('video');
+  const bigPlay = fig.querySelector('.gp-player-bigplay');
+  const btnPlay = fig.querySelector('.gp-pbtn-play');
+  const btnBack = fig.querySelector('.gp-pbtn-back');
+  const btnFwd = fig.querySelector('.gp-pbtn-fwd');
+  const btnRate = fig.querySelector('.gp-pbtn-rate');
+  const btnMute = fig.querySelector('.gp-pbtn-mute');
+  const volSlider = fig.querySelector('.gp-vol-slider');
+  const btnPip = fig.querySelector('.gp-pbtn-pip');
+  const btnFs = fig.querySelector('.gp-pbtn-fs');
+  const tCur = fig.querySelector('.gp-t-cur');
+  const tDur = fig.querySelector('.gp-t-dur');
+  const prog = fig.querySelector('.gp-player-progress');
+  const progFill = fig.querySelector('.gp-player-progress-fill');
+  const progBuf = fig.querySelector('.gp-player-progress-buf');
+
+  const rates = [1, 1.25, 1.5, 2, 0.75];
+  let rateIdx = 0;
+  let hideTimer = null;
+
+  const showControls = () => {
+    player.classList.add('show-controls');
+    clearTimeout(hideTimer);
+    if (!video.paused) {
+      hideTimer = setTimeout(() => player.classList.remove('show-controls'), 2400);
+    }
+  };
+
+  const togglePlay = () => {
+    if (video.paused) video.play().catch(() => {});
+    else video.pause();
+  };
+
+  video.addEventListener('loadedmetadata', () => {
+    if (video.videoWidth && video.videoHeight) {
+      player.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+    }
+    const durTxt = formatMediaTime(video.duration);
+    tDur.textContent = durTxt;
+    const badge = fig.querySelector('.gp-player-dur-badge');
+    if (badge) badge.textContent = durTxt;
+  });
+
+  video.addEventListener('play', () => {
+    player.classList.remove('is-paused');
+    player.classList.add('has-started');
+    btnPlay.innerHTML = icoPause;
+    showControls();
+  });
+
+  video.addEventListener('pause', () => {
+    player.classList.add('is-paused');
+    btnPlay.innerHTML = icoPlay;
+    clearTimeout(hideTimer);
+    player.classList.add('show-controls');
+  });
+
+  video.addEventListener('timeupdate', () => {
+    if (!video.duration) return;
+    tCur.textContent = formatMediaTime(video.currentTime);
+    progFill.style.width = `${(video.currentTime / video.duration) * 100}%`;
+  });
+
+  video.addEventListener('progress', () => {
+    if (!video.duration || !video.buffered.length) return;
+    const end = video.buffered.end(video.buffered.length - 1);
+    progBuf.style.width = `${Math.min(100, (end / video.duration) * 100)}%`;
+  });
+
+  const toggleFullscreen = () => {
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl) {
+      (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+    } else if (player.requestFullscreen) {
+      player.requestFullscreen();
+    } else if (player.webkitRequestFullscreen) {
+      player.webkitRequestFullscreen();
+    } else if (video.webkitEnterFullscreen) {
+      video.webkitEnterFullscreen();
+    }
+  };
+
+  let clickTimer = null;
+  const handleSurfaceClick = (e) => {
+    if (e.target.closest('.gp-player-controls')) return;
+    if (clickTimer) {
+      clearTimeout(clickTimer);
+      clickTimer = null;
+      toggleFullscreen();
+      return;
+    }
+    clickTimer = setTimeout(() => {
+      clickTimer = null;
+      togglePlay();
+    }, 220);
+  };
+
+  player.addEventListener('click', handleSurfaceClick);
+  btnPlay.addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
+
+  btnBack.addEventListener('click', () => {
+    video.currentTime = Math.max(0, video.currentTime - 10);
+    showControls();
+  });
+  btnFwd.addEventListener('click', () => {
+    video.currentTime = Math.min(video.duration || 0, video.currentTime + 10);
+    showControls();
+  });
+
+  btnRate.addEventListener('click', () => {
+    rateIdx = (rateIdx + 1) % rates.length;
+    video.playbackRate = rates[rateIdx];
+    btnRate.textContent = `${rates[rateIdx]}×`;
+    showControls();
+  });
+
+  const syncMuteIcon = () => {
+    btnMute.innerHTML = (video.muted || video.volume === 0) ? icoMute : icoVol;
+  };
+  btnMute.addEventListener('click', () => {
+    video.muted = !video.muted;
+    volSlider.value = video.muted ? '0' : String(video.volume || 1);
+    syncMuteIcon();
+  });
+  volSlider.addEventListener('input', () => {
+    video.volume = Number(volSlider.value);
+    video.muted = video.volume === 0;
+    syncMuteIcon();
+  });
+
+  btnPip?.addEventListener('click', async () => {
+    try {
+      if (document.pictureInPictureElement === video) await document.exitPictureInPicture();
+      else await video.requestPictureInPicture();
+    } catch { /* ignore */ }
+  });
+
+  btnFs.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleFullscreen();
+  });
+
+  const seekAt = (clientX) => {
+    const rect = prog.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    if (video.duration) video.currentTime = pct * video.duration;
+  };
+  let dragging = false;
+  prog.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    prog.setPointerCapture?.(e.pointerId);
+    seekAt(e.clientX);
+  });
+  prog.addEventListener('pointermove', (e) => { if (dragging) seekAt(e.clientX); });
+  prog.addEventListener('pointerup', () => { dragging = false; });
+
+  player.addEventListener('mousemove', showControls);
+  player.addEventListener('touchstart', showControls, { passive: true });
+  player.addEventListener('keydown', (e) => {
+    if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); btnBack.click(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); btnFwd.click(); }
+    else if (e.key.toLowerCase() === 'f') { e.preventDefault(); btnFs.click(); }
+    else if (e.key.toLowerCase() === 'm') { e.preventDefault(); btnMute.click(); }
+  });
+
+  return fig;
+}
+
+function enhanceMediaCards(container) {
+  // 1. Replace Ghost native video cards (.kg-video-card) with our custom themed player
+  container.querySelectorAll('figure.kg-video-card').forEach(fig => {
+    const oldVideo = fig.querySelector('video');
+    if (!oldVideo) return;
+    const src = oldVideo.getAttribute('src') || oldVideo.querySelector('source')?.getAttribute('src') || '';
+    if (!src) return;
+
+    let poster = fig.getAttribute('data-kg-custom-thumbnail') || '';
+    if (!poster) {
+      const styleAttr = oldVideo.getAttribute('style') || '';
+      const bgMatch = styleAttr.match(/url\(['"]?([^'")]+)['"]?\)/i);
+      if (bgMatch) poster = bgMatch[1];
+    }
+    if (!poster) poster = fig.getAttribute('data-kg-thumbnail') || '';
+    if (!poster) {
+      const oldPoster = oldVideo.getAttribute('poster') || '';
+      if (oldPoster && !oldPoster.includes('spacergif.org')) poster = oldPoster;
+    }
+    poster = poster.replace(/^https?:\/\/[^/]+\/content\//i, '/content/');
+
+    const durText = fig.querySelector('.kg-video-duration')?.textContent?.trim() || '';
+    const caption = fig.querySelector('figcaption')?.innerHTML || '';
+    const playerFig = buildCustomVideoPlayer(src, poster, caption, durText);
+    fig.replaceWith(playerFig);
+  });
+
+  // 2. Upgrade standalone <video> elements into the same sleek player
+  container.querySelectorAll('video').forEach(v => {
+    if (v.closest('.gp-player')) return;
+    const src = v.getAttribute('src') || v.querySelector('source')?.getAttribute('src') || '';
+    if (!src) return;
+    const poster = (v.getAttribute('poster') || '').replace(/^https?:\/\/[^/]+\/content\//i, '/content/');
+    const playerFig = buildCustomVideoPlayer(src, poster.includes('spacergif.org') ? '' : poster, '');
+    v.replaceWith(playerFig);
+  });
+
+  // 3. Wrap YouTube / Vimeo / iframe embeds (Ghost often hardcodes width="200" height="113")
+  container.querySelectorAll('iframe').forEach(iframe => {
+    if (iframe.closest('.gp-embed-ratio')) return;
+    iframe.removeAttribute('width');
+    iframe.removeAttribute('height');
+    iframe.setAttribute('loading', 'lazy');
+    const ratio = document.createElement('div');
+    ratio.className = 'gp-embed-ratio';
+    iframe.parentNode.insertBefore(ratio, iframe);
+    ratio.appendChild(iframe);
+  });
+}
+
+function enhanceTables(container) {
+  container.querySelectorAll('table').forEach(table => {
+    if (table.closest('.table-scroll-wrap')) return;
+
+    // Preserve only explicit horizontal text alignment on cells while stripping
+    // pasted fixed widths (e.g. width:836px) and hardcoded light-mode colors
+    table.querySelectorAll('th, td').forEach(cell => {
+      const align = cell.style?.textAlign || cell.getAttribute('align') || '';
+      cell.removeAttribute('style');
+      cell.removeAttribute('width');
+      cell.removeAttribute('bgcolor');
+      if (align && ['center', 'right', 'left'].includes(align.toLowerCase())) {
+        cell.style.textAlign = align.toLowerCase();
+      }
+    });
+    table.querySelectorAll('thead, tbody, tfoot, tr, col, colgroup').forEach(el => {
+      el.removeAttribute('style');
+      el.removeAttribute('width');
+    });
+    table.removeAttribute('style');
+    table.removeAttribute('width');
+    table.removeAttribute('border');
+
+    const colCount = table.querySelectorAll('thead tr:first-child th, tr:first-child td').length;
+    const wrap = document.createElement('div');
+    wrap.className = colCount >= 6 ? 'table-scroll-wrap table-compact' : 'table-scroll-wrap';
+    table.parentNode.insertBefore(wrap, table);
+    wrap.appendChild(table);
+  });
+}
+
+function enhanceBookmarkCards(container) {
+  const ghSvg = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.04 11.04 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>';
+
+  container.querySelectorAll('figure.kg-bookmark-card').forEach(fig => {
+    const link = fig.querySelector('a.kg-bookmark-container');
+    if (!link) return;
+    const href = link.getAttribute('href') || '';
+    link.setAttribute('target', '_blank');
+    link.setAttribute('rel', 'noopener noreferrer');
+
+    const ghMatch = href.match(/^https?:\/\/(?:www\.)?github\.com\/([^/?#]+)\/([^/?#]+)(\/.*)?$/i);
+    if (ghMatch) {
+      const owner = ghMatch[1];
+      const repo = ghMatch[2];
+      const extraPath = ghMatch[3] && ghMatch[3] !== '/' ? ghMatch[3] : '';
+      const rawTitle = (fig.querySelector('.kg-bookmark-title')?.textContent || '').trim();
+      let desc = (fig.querySelector('.kg-bookmark-description')?.textContent || '').trim();
+
+      const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pairRe = `${escRe(owner)}/${escRe(repo)}`;
+      desc = desc
+        .replace(new RegExp(`\\s*-\\s*(?:GitHub\\s*-\\s*)?${pairRe}.*$`, 'i'), '')
+        .replace(new RegExp(`^GitHub\\s*-\\s*${pairRe}:?\\s*`, 'i'), '')
+        .trim();
+
+      if (!desc && rawTitle) {
+        desc = rawTitle.replace(new RegExp(`^GitHub\\s*-\\s*${pairRe}:?\\s*`, 'i'), '').trim();
+      }
+
+      const card = document.createElement('div');
+      card.className = 'gh-repo-card';
+      card.innerHTML = `
+        <a class="gh-repo-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">
+          <div class="gh-repo-left">
+            <div class="gh-repo-icon">${ghSvg}</div>
+            <div class="gh-repo-info">
+              <div class="gh-repo-header">
+                <span class="gh-repo-name"><span class="gh-repo-owner">${esc(owner)} / </span>${esc(repo)}</span>
+                <span class="gh-repo-badge">${extraPath ? 'Fichier GitHub' : 'Dépôt GitHub'}</span>
+              </div>
+              ${desc ? `<p class="gh-repo-desc">${esc(desc)}</p>` : ''}
+            </div>
+          </div>
+          <span class="gh-repo-cta">Voir sur GitHub ↗</span>
+        </a>
+      `;
+      fig.replaceWith(card);
+      return;
+    }
+
+    const thumbImg = fig.querySelector('.kg-bookmark-thumbnail img');
+    if (thumbImg) {
+      thumbImg.addEventListener('error', () => {
+        const thumbBox = thumbImg.closest('.kg-bookmark-thumbnail');
+        if (thumbBox) thumbBox.style.display = 'none';
+      });
+    }
+    const iconImg = fig.querySelector('.kg-bookmark-icon');
+    if (iconImg) {
+      iconImg.addEventListener('error', () => { iconImg.style.display = 'none'; });
+    }
+  });
+
+  // Transform Ghost Reddit embeds (<blockquote class="reddit-embed-bq">) into clean native cards
+  const redditSvg = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0zm5.01 4.744c.688 0 1.25.561 1.25 1.249a1.25 1.25 0 0 1-2.498.056l-2.597-.547-.8 3.747c1.824.07 3.48.632 4.674 1.488.308-.309.73-.491 1.207-.491.968 0 1.754.786 1.754 1.754 0 .716-.435 1.333-1.01 1.614a3.111 3.111 0 0 1 .042.52c0 2.694-3.13 4.87-7.004 4.87-3.874 0-7.004-2.176-7.004-4.87 0-.183.015-.366.043-.534A1.748 1.748 0 0 1 4.028 12c0-.968.786-1.754 1.754-1.754.463 0 .898.196 1.207.49 1.207-.883 2.878-1.43 4.744-1.487l.885-4.182a.342.342 0 0 1 .14-.197.35.35 0 0 1 .238-.042l2.906.617a1.214 1.214 0 0 1 1.108-.701zM9.25 12C8.561 12 8 12.562 8 13.25c0 .687.561 1.248 1.25 1.248.687 0 1.248-.561 1.248-1.249 0-.688-.561-1.249-1.249-1.249zm5.5 0c-.687 0-1.248.561-1.248 1.25 0 .687.561 1.248 1.249 1.248.688 0 1.249-.561 1.249-1.249 0-.687-.562-1.249-1.25-1.249zm-5.466 3.99a.327.327 0 0 0-.231.094.33.33 0 0 0 0 .463c.842.842 2.484.913 2.961.913.477 0 2.105-.056 2.961-.913a.361.361 0 0 0 .029-.463.33.33 0 0 0-.464 0c-.547.533-1.684.73-2.512.73-.828 0-1.979-.196-2.512-.73a.326.326 0 0 0-.232-.095z"/></svg>';
+
+  container.querySelectorAll('blockquote.reddit-embed-bq, blockquote.reddit-card').forEach(bq => {
+    const links = Array.from(bq.querySelectorAll('a'));
+    if (!links.length) return;
+    const postLink = links.find(a => /\/comments\//i.test(a.getAttribute('href') || '')) || links[0];
+    const userLink = links.find(a => /\/(?:user|u)\//i.test(a.getAttribute('href') || ''));
+    const subLink = links.find(a => /\/r\/[^/]+\/?$/i.test(a.getAttribute('href') || ''));
+
+    const href = postLink.getAttribute('href') || '#';
+    const title = postLink.textContent.trim() || 'Discussion Reddit';
+    const subFromUrl = (href.match(/\/r\/([^/?#]+)/i) || [])[1] || '';
+    const subName = subLink ? subLink.textContent.trim().replace(/^r\//i, '') : subFromUrl;
+    const authorName = userLink ? userLink.textContent.trim().replace(/^u\//i, '') : '';
+
+    const card = document.createElement('div');
+    card.className = 'reddit-embed-card';
+    card.innerHTML = `
+      <a class="reddit-embed-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">
+        <div class="reddit-embed-left">
+          <div class="reddit-embed-icon">${redditSvg}</div>
+          <div class="reddit-embed-info">
+            <div class="reddit-embed-meta">
+              ${subName ? `<span class="reddit-sub-badge">r/${esc(subName)}</span>` : '<span class="reddit-sub-badge">Reddit</span>'}
+              ${authorName ? `<span class="reddit-author">par u/${esc(authorName)}</span>` : ''}
+            </div>
+            <div class="reddit-embed-title">${esc(title)}</div>
+          </div>
+        </div>
+        <span class="reddit-embed-cta">Voir sur Reddit ↗</span>
+      </a>
+    `;
+
+    const fig = bq.closest('figure.kg-embed-card');
+    if (fig) fig.replaceWith(card);
+    else bq.replaceWith(card);
+  });
+}
+
+function buildToc(contentEl, tocSidebar) {
+  const headings = Array.from(contentEl.querySelectorAll('h2, h3'));
+  const used = new Set();
+
+  // Always assign clean ASCII IDs (Ghost exports URL-encoded %XX IDs for accents/emojis which break #hash links)
+  headings.forEach((h, idx) => {
+    const rawText = h.textContent.trim();
+    let id = rawText
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || `section-${idx + 1}`;
+    if (used.has(id)) id = `${id}-${idx + 1}`;
+    used.add(id);
+    h.id = id;
+
+    const anchor = document.createElement('a');
+    anchor.className = 'heading-anchor';
+    anchor.href = `#${id}`;
+    anchor.textContent = '#';
+    anchor.title = 'Copier le lien vers cette section';
+    anchor.addEventListener('click', (e) => {
+      e.preventDefault();
+      history.replaceState(null, '', `#${id}`);
+      h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      copyTextToClipboard(window.location.href).catch(() => {});
+    });
+    h.appendChild(anchor);
+  });
+
+  if (headings.length < 2) {
+    tocSidebar.remove();
+    document.querySelector('.article-layout')?.classList.add('no-toc');
+    return;
+  }
+
+  const headingById = new Map(headings.map(h => [h.id, h]));
+
+  function createTocList(onPick) {
+    const list = document.createElement('ul');
+    list.className = 'toc-list';
+    headings.forEach((h) => {
+      const li = document.createElement('li');
+      li.className = h.tagName === 'H3' ? 'toc-h3' : 'toc-h2';
+      const a = document.createElement('a');
+      a.href = `#${h.id}`;
+      a.textContent = h.textContent.replace(/#$/, '').trim();
+      a.dataset.tocId = h.id;
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        const target = headingById.get(h.id);
+        if (target) {
+          history.replaceState(null, '', `#${h.id}`);
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        if (onPick) onPick();
+      });
+      li.appendChild(a);
+      list.appendChild(li);
+    });
+    return list;
+  }
+
+  tocSidebar.innerHTML = '<div class="toc-title">Sommaire</div>';
+  tocSidebar.appendChild(createTocList());
+
+  // Collapsible Mobile/Tablet TOC right above article content
+  const mobileToc = document.createElement('details');
+  mobileToc.className = 'mobile-toc';
+  mobileToc.innerHTML = `<summary>Sommaire de l'article (${headings.length} sections)</summary>`;
+  mobileToc.appendChild(createTocList(() => { mobileToc.open = false; }));
+  contentEl.parentNode.insertBefore(mobileToc, contentEl);
+
+  const onScroll = () => {
+    let activeId = headings[0].id;
+    for (const h of headings) {
+      if (h.getBoundingClientRect().top <= 120) activeId = h.id;
+    }
+    tocSidebar.querySelectorAll('a').forEach(a => {
+      a.classList.toggle('active', a.dataset.tocId === activeId);
+    });
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+  scrollSpyCleanup = () => window.removeEventListener('scroll', onScroll);
+}
+
+// ==================== LIGHTBOX ====================
+
+function openLightbox(src, caption = '') {
+  lightboxImg.src = src;
+  lightboxImg.alt = caption;
+  lightboxCaption.textContent = caption;
+  lightboxCaption.style.display = caption ? 'block' : 'none';
+  lightbox.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  lightbox.classList.add('hidden');
+  lightboxImg.src = '';
+  document.body.style.overflow = '';
+}
+
+lightboxClose?.addEventListener('click', closeLightbox);
+lightbox?.addEventListener('click', (e) => {
+  if (e.target === lightbox) closeLightbox();
+});
+
+function clearArticleObservers() {
+  if (scrollSpyCleanup) {
+    scrollSpyCleanup();
+    scrollSpyCleanup = null;
+  }
+  if (carouselCleanup) {
+    carouselCleanup();
+    carouselCleanup = null;
+  }
+  progressBar.style.width = '0%';
+}
+
+function renderArticleView({ post, prev = null, next = null, related = [], isPreview = false }) {
+  const s = siteData.settings || {};
+  document.title = `${isPreview ? '[Aperçu] ' : ''}${post.meta_title || post.title} — ${s.title || 'BelgiPress'}`;
+
+  const tags = (post.tags || []).filter(t => t.visibility !== 'internal')
+    .map(t => renderTagBadge(t, true)).join(' ');
+  const authorObj = post.authors?.[0] || null;
+  const authorName = authorObj?.name || '';
+  const authorInitial = authorName ? authorName[0].toUpperCase() : 'A';
+
+  const previewBanner = isPreview ? `
+    <div class="preview-banner">
+      <div class="container preview-banner-inner">
+        <span><strong>Mode prévisualisation</strong> — Cet aperçu reflète votre brouillon tel qu'il apparaîtra publié.</span>
+        <button type="button" class="btn btn-sm" onclick="window.close()">Fermer l'aperçu</button>
+      </div>
+    </div>
+  ` : '';
+
+  const featureImg = post.feature_image ? `
+    <figure class="article-feature-img">
+      <img src="${esc(post.feature_image)}" alt="${esc(post.feature_image_alt || post.title)}" fetchpriority="high" decoding="async" class="zoomable-img" onerror="this.closest('figure').style.display='none'">
+      ${post.feature_image_caption ? `<figcaption>${post.feature_image_caption}</figcaption>` : ''}
+    </figure>
+  ` : '';
+
+  const shareUrl = `${window.location.origin}/${encodeURIComponent(post.slug)}/`;
+  const shareText = post.title || '';
+  const shareHtml = !isPreview && post.type === 'post' ? `
+    <div class="article-share-bar">
+      <span class="article-share-label">Partager cet article</span>
+      <div class="article-share-actions">
+        <button type="button" class="btn btn-sm" id="shareCopyBtn">Copier le lien</button>
+        <a class="btn btn-sm" href="https://bsky.app/intent/compose?text=${encodeURIComponent(shareText + ' ' + shareUrl)}" target="_blank" rel="noopener noreferrer">Bluesky</a>
+        <a class="btn btn-sm" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}" target="_blank" rel="noopener noreferrer">X</a>
+        <a class="btn btn-sm" href="https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+        <a class="btn btn-sm" href="https://mastodonshare.com/?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}" target="_blank" rel="noopener noreferrer">Mastodon</a>
+      </div>
+    </div>
+  ` : '';
+
+  const authorCardHtml = authorName && post.type === 'post' ? `
+    <div class="author-bio-card">
+      <div class="author-bio-avatar">${esc(authorInitial)}</div>
+      <div>
+        <div class="author-bio-label">Rédigé par</div>
+        <strong>${esc(authorName)}</strong>
+        ${authorObj?.bio ? `<p class="muted" style="margin:4px 0 0;font-size:13.5px;">${esc(authorObj.bio)}</p>` : ''}
+      </div>
+    </div>
+  ` : '';
+
+  const navHtml = (prev || next) ? `
+    <div class="article-nav">
+      <div>
+        ${prev ? `<a class="article-nav-card" style="display:block" href="/${esc(prev.slug)}/"><small>← Article précédent</small><strong>${esc(prev.title)}</strong></a>` : ''}
+      </div>
+      <div>
+        ${next ? `<a class="article-nav-card" style="display:block;text-align:right" href="/${esc(next.slug)}/"><small>Article suivant →</small><strong>${esc(next.title)}</strong></a>` : ''}
+      </div>
+    </div>
+  ` : '';
+
+  const relatedHtml = Array.isArray(related) && related.length ? `
+    <section class="related-section">
+      <h2>Articles similaires</h2>
+      <div class="posts-grid">${related.map(renderPostCard).join('')}</div>
+    </section>
+  ` : '';
+
+  appEl.innerHTML = `
+    ${previewBanner}
+    <article class="article-wrap">
+      <div class="container">
+        <div class="article-layout">
+          <div class="article-main">
+            <a href="/" class="muted" style="font-size:13.5px;">← Retour aux articles</a>
+            <header class="article-header">
+              ${tags ? `<div style="margin-top:16px;display:flex;gap:6px;flex-wrap:wrap;justify-content:inherit;">${tags}</div>` : ''}
+              <h1>${esc(post.title)}</h1>
+              <div class="article-meta">
+                ${authorName ? `<span class="author-chip"><span class="author-avatar">${esc(authorInitial)}</span><strong>${esc(authorName)}</strong></span>` : ''}
+                <span class="meta-chip">${ICON_CAL} ${formatDate(post.published_at || post.created_at)}</span>
+                ${post.type === 'post' ? `<span class="meta-chip">${ICON_CLOCK} ${post.reading_time || 1} min de lecture</span>` : ''}
+              </div>
+            </header>
+            ${featureImg}
+            <div class="article-content" id="articleContent">${post.html || ''}</div>
+            ${shareHtml}
+            ${authorCardHtml}
+            ${navHtml}
+          </div>
+          <aside class="toc-sidebar" id="tocSidebar" aria-label="Sommaire"></aside>
+        </div>
+        ${relatedHtml}
+      </div>
+    </article>
+  `;
+
+  const shareCopyBtn = document.getElementById('shareCopyBtn');
+  if (shareCopyBtn) {
+    shareCopyBtn.addEventListener('click', async () => {
+      try {
+        await copyTextToClipboard(shareUrl);
+        const orig = shareCopyBtn.textContent;
+        shareCopyBtn.textContent = 'Lien copié ✓';
+        setTimeout(() => { shareCopyBtn.textContent = orig; }, 1800);
+      } catch {
+        shareCopyBtn.textContent = 'Erreur copie';
+      }
+    });
+  }
+
+  const contentEl = document.getElementById('articleContent');
+  const tocEl = document.getElementById('tocSidebar');
+  enhanceMediaCards(contentEl);
+  enhanceTables(contentEl);
+  enhanceBookmarkCards(contentEl);
+  enhanceCodeBlocks(contentEl);
+  buildToc(contentEl, tocEl);
+
+  // Enable Lightbox zoom on article images + hide broken inline images
+  appEl.querySelectorAll('.article-content img, .article-feature-img img').forEach(img => {
+    if (img.closest('.kg-bookmark-card') || img.closest('.gh-repo-card')) return;
+    if (!img.hasAttribute('fetchpriority')) {
+      img.loading = 'lazy';
+      img.decoding = 'async';
+    }
+    img.classList.add('zoomable-img');
+    img.addEventListener('error', () => { img.style.display = 'none'; });
+    img.addEventListener('click', () => {
+      if (img.closest('a')) return;
+      const figCap = img.closest('figure')?.querySelector('figcaption')?.textContent?.trim() || img.alt || '';
+      openLightbox(img.src, figCap);
+    });
+  });
+
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function renderPreview() {
+  clearArticleObservers();
+  try {
+    const raw = localStorage.getItem('belgipress.preview');
+    if (!raw) throw new Error('empty');
+    const post = JSON.parse(raw);
+    renderArticleView({ post, isPreview: true });
+  } catch {
+    appEl.innerHTML = `
+      <div class="container empty-state">
+        <h2>Aucune prévisualisation disponible</h2>
+        <p>Cliquez sur « Prévisualiser ↗ » depuis l'éditeur d'articles.</p>
+        <a href="/" class="btn btn-primary" style="margin-top:12px;">Retour à l'accueil</a>
+      </div>
+    `;
+  }
+}
+
+async function renderPost(slug) {
+  clearArticleObservers();
+  try {
+    const { post, prev, next, related } = await fetchJson(`/api/public/posts/${encodeURIComponent(slug)}`);
+    renderArticleView({ post, prev, next, related, isPreview: false });
+  } catch {
+    appEl.innerHTML = `
+      <div class="container empty-state">
+        <h2>Page introuvable</h2>
+        <p>Cet article ou cette page n'existe pas ou n'est pas encore publié.</p>
+        <a href="/" class="btn btn-primary" style="margin-top:12px;">Retour à l'accueil</a>
+      </div>
+    `;
+  }
+}
+
+// ==================== COMMAND PALETTE (CTRL+K) ====================
+
+let cmdOpen = false;
+let cmdPushedHistory = false;
+let cmdItems = [];
+let cmdActiveIdx = 0;
+let cmdTimer = null;
+
+function openCmdPalette() {
+  if (cmdOpen) return;
+  cmdOpen = true;
+  cmdPalette.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  cmdInput.value = '';
+  cmdInput.focus();
+  history.pushState({ gpSearchModal: true }, '', window.location.href);
+  cmdPushedHistory = true;
+  runCmdSearch('');
+}
+
+function hideCmdPaletteDom() {
+  cmdOpen = false;
+  cmdInput.blur();
+  cmdPalette.classList.add('hidden');
+  document.body.style.overflow = '';
+}
+
+function closeCmdPalette({ fromPopState = false, navigating = false } = {}) {
+  if (!cmdOpen) return;
+  hideCmdPaletteDom();
+  if (navigating) {
+    // Caller will replaceState with destination URL
+    cmdPushedHistory = false;
+    return;
+  }
+  if (!fromPopState && cmdPushedHistory) {
+    cmdPushedHistory = false;
+    history.back();
+  } else {
+    cmdPushedHistory = false;
+  }
+}
+
+async function runCmdSearch(q) {
+  cmdResults.innerHTML = '<div class="cmd-empty">Recherche...</div>';
+  try {
+    const qs = new URLSearchParams({ limit: '8', page: '1' });
+    if (q) qs.set('q', q);
+    const data = await fetchJson(`/api/public/posts?${qs.toString()}`);
+    cmdItems = data.posts || [];
+    cmdActiveIdx = 0;
+    renderCmdResults();
+  } catch {
+    cmdResults.innerHTML = '<div class="cmd-empty">Erreur lors de la recherche.</div>';
+  }
+}
+
+function renderCmdResults() {
+  if (!cmdItems.length) {
+    cmdResults.innerHTML = '<div class="cmd-empty">Aucun article correspondant.</div>';
+    return;
+  }
+  cmdResults.innerHTML = cmdItems.map((p, idx) => `
+    <a href="/${esc(p.slug)}/" class="cmd-item ${idx === cmdActiveIdx ? 'active' : ''}" data-cmd-idx="${idx}">
+      <div class="cmd-item-main">
+        <strong>${esc(p.title)}</strong>
+        <span class="muted">${formatDate(p.published_at || p.created_at)} · ${p.reading_time || 1} min</span>
+      </div>
+      ${p.tags?.[0] ? `<span class="badge">${esc(p.tags[0].name)}</span>` : ''}
+    </a>
+  `).join('');
+
+  cmdResults.querySelectorAll('.cmd-item').forEach((el, idx) => {
+    el.addEventListener('mouseenter', () => {
+      cmdActiveIdx = idx;
+      cmdResults.querySelectorAll('.cmd-item').forEach((it, i) => it.classList.toggle('active', i === idx));
+    });
+    el.addEventListener('click', (e) => {
+      e.preventDefault();
+      const href = el.getAttribute('href');
+      closeCmdPalette({ navigating: true });
+      history.replaceState(null, '', href);
+      router();
+    });
+  });
+}
+
+// Retract mobile keyboard when scrolling results
+cmdResults?.addEventListener('touchstart', () => {
+  if (document.activeElement === cmdInput) cmdInput.blur();
+}, { passive: true });
+
+cmdCloseBtn?.addEventListener('click', () => closeCmdPalette());
+
+cmdInput?.addEventListener('input', (e) => {
+  clearTimeout(cmdTimer);
+  const val = e.target.value.trim();
+  cmdTimer = setTimeout(() => runCmdSearch(val), 180);
+});
+
+cmdInput?.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    cmdActiveIdx = (cmdActiveIdx + 1) % Math.max(1, cmdItems.length);
+    renderCmdResults();
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    cmdActiveIdx = (cmdActiveIdx - 1 + Math.max(1, cmdItems.length)) % Math.max(1, cmdItems.length);
+    renderCmdResults();
+  } else if (e.key === 'Enter' && cmdItems[cmdActiveIdx]) {
+    e.preventDefault();
+    const slug = cmdItems[cmdActiveIdx].slug;
+    closeCmdPalette({ navigating: true });
+    history.replaceState(null, '', `/${slug}/`);
+    router();
+  } else if (e.key === 'Escape') {
+    closeCmdPalette();
+  }
+});
+
+cmdPalette?.addEventListener('click', (e) => {
+  if (e.target === cmdPalette) closeCmdPalette();
+});
+
+async function router() {
+  mobileNavDrawer.classList.add('hidden');
+  const rawPath = window.location.pathname;
+  const clean = rawPath.replace(/\/+$/, '') || '/';
+  updateActiveNav();
+
+  if (clean === '/') {
+    await renderHome({});
+  } else if (clean === '/preview') {
+    renderPreview();
+  } else if (clean === '/tag' || clean === '/tags') {
+    await renderTagsDirectory();
+  } else if (clean.startsWith('/tag/')) {
+    await renderHome({ tag: decodeURIComponent(clean.slice('/tag/'.length)) });
+  } else if (clean.startsWith('/post/')) {
+    await renderPost(decodeURIComponent(clean.slice('/post/'.length)));
+  } else if (clean.startsWith('/page/')) {
+    await renderPost(decodeURIComponent(clean.slice('/page/'.length)));
+  } else {
+    await renderPost(decodeURIComponent(clean.slice(1)));
+  }
+}
+
+// Global UI Listeners
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a');
+  if (!a) return;
+  const href = a.getAttribute('href');
+  if (!href || href.startsWith('#') || href.startsWith('http') || href.startsWith('mailto:') || href.startsWith('/admin') || href.startsWith('/rss.xml') || href.startsWith('/content/') || href.startsWith('/uploads/')) return;
+  if (a.target === '_blank') return;
+  e.preventDefault();
+  history.pushState(null, '', href);
+  router();
+});
+
+mobileMenuBtn?.addEventListener('click', () => {
+  mobileNavDrawer.classList.toggle('hidden');
+});
+
+document.getElementById('quickSearchBtn')?.addEventListener('click', openCmdPalette);
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (cmdOpen) closeCmdPalette();
+    else openCmdPalette();
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (!lightbox.classList.contains('hidden')) closeLightbox();
+    else if (cmdOpen) closeCmdPalette();
+    return;
+  }
+  if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) && !cmdOpen) {
+    e.preventDefault();
+    openCmdPalette();
+  }
+});
+
+window.addEventListener('scroll', () => {
+  const scrollTop = window.scrollY;
+  backToTopBtn.classList.toggle('hidden', scrollTop < 420);
+  const article = document.getElementById('articleContent');
+  if (article) {
+    const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+    const pct = docHeight > 0 ? Math.min(100, Math.max(0, (scrollTop / docHeight) * 100)) : 0;
+    progressBar.style.width = `${pct}%`;
+  }
+}, { passive: true });
+
+backToTopBtn?.addEventListener('click', () => {
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+
+window.addEventListener('popstate', () => {
+  if (cmdOpen) {
+    closeCmdPalette({ fromPopState: true });
+    return;
+  }
+  router();
+});
+
+(async () => {
+  await loadSite();
+  await router();
+  window.GPTheme.apply();
+})();
