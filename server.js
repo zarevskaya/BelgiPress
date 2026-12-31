@@ -1214,7 +1214,8 @@ app.put('/api/admin/settings', requireAuth, (req, res) => {
     'posts_per_page', 'accent_color', 'site_theme', 'home_layout', 'card_border',
     'carousel_enabled', 'carousel_count', 'carousel_autoplay', 'carousel_interval',
     'carousel_transition', 'carousel_arrows', 'carousel_dots', 'carousel_pause_hover',
-    'cyber_bg', 'cyber_user', 'cyber_cmd', 'theme_presets', 'navigation',
+    'cyber_bg', 'cyber_prompt_enabled', 'cyber_user', 'cyber_host', 'cyber_path', 'cyber_symbol', 'cyber_cmd',
+    'theme_presets', 'navigation',
     'codeinjection_head', 'codeinjection_foot'
   ];
   const updates = {};

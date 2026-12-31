@@ -7,34 +7,49 @@
       accent: 'violet',
       custom_accent: '#8b5cf6',
       card_border: 'floating',
+      surface_palette: 'deep',
+      bg_custom: '',
+      surface_custom: '',
       article_surface: 'sheet',
       article_bg_custom: '',
       code_style: 'editorial',
       code_lines: true,
       radius: '16',
-      hero_bg: 'glow'
+      hero_bg: 'glow',
+      header_style: 'glass',
+      reading_width: 'balanced'
     },
     cyber: {
       accent: 'cyber',
       custom_accent: '#00ff88',
       card_border: 'thin',
+      surface_palette: 'deep',
+      bg_custom: '',
+      surface_custom: '',
       article_surface: 'sheet',
       article_bg_custom: '',
       code_style: 'cyber',
       code_lines: true,
       radius: '16',
-      hero_bg: 'grid'
+      hero_bg: 'grid',
+      header_style: 'glass',
+      reading_width: 'balanced'
     },
     minimal: {
       accent: 'sky',
       custom_accent: '#3b82f6',
       card_border: 'floating',
+      surface_palette: 'deep',
+      bg_custom: '',
+      surface_custom: '',
       article_surface: 'sheet',
       article_bg_custom: '',
       code_style: 'minimal',
       code_lines: false,
-      radius: '16',
-      hero_bg: 'solid'
+      radius: '20',
+      hero_bg: 'solid',
+      header_style: 'glass',
+      reading_width: 'balanced'
     }
   };
 
@@ -117,22 +132,43 @@
       const accent = p.accent || def.accent;
       const customAccent = p.customAccent || def.custom_accent;
       const cardBorder = p.cardBorder || def.card_border;
+      const surfacePalette = p.surfacePalette || def.surface_palette || 'deep';
+      const bgCustom = p.bgCustom !== undefined ? p.bgCustom : (def.bg_custom || '');
+      const surfaceCustom = p.surfaceCustom !== undefined ? p.surfaceCustom : (def.surface_custom || '');
       const articleSurface = p.articleSurface || def.article_surface || 'sheet';
       const articleBgCustom = p.articleBgCustom !== undefined ? p.articleBgCustom : (def.article_bg_custom || '');
       const codeStyle = p.codeStyle || def.code_style;
       const codeLines = p.codeLines === undefined ? def.code_lines : Boolean(p.codeLines);
       const radius = p.radius || def.radius;
       const heroBg = p.heroBg || p.cyberBg || def.hero_bg;
+      const headerStyle = p.headerStyle || def.header_style || 'glass';
+      const readingWidth = p.readingWidth || def.reading_width || 'balanced';
 
       root.setAttribute('data-site-theme', siteTheme);
       root.setAttribute('data-accent', accent);
       root.setAttribute('data-card-border', cardBorder);
+      root.setAttribute('data-surface-palette', surfacePalette);
       root.setAttribute('data-article-surface', articleSurface);
       root.setAttribute('data-code-style', codeStyle);
       root.setAttribute('data-code-lines', codeLines ? 'on' : 'off');
       root.setAttribute('data-radius', String(radius));
       root.setAttribute('data-hero-bg', heroBg);
       root.setAttribute('data-cyber-bg', heroBg);
+      root.setAttribute('data-header-style', headerStyle);
+      root.setAttribute('data-reading-width', readingWidth);
+
+      if (surfacePalette === 'custom' && /^#[0-9a-f]{6}$/i.test(String(bgCustom || '').trim())) {
+        root.style.setProperty('--bg', String(bgCustom).trim());
+        root.style.setProperty('--header-bg', String(bgCustom).trim() + 'e0');
+      } else {
+        root.style.removeProperty('--bg');
+        root.style.removeProperty('--header-bg');
+      }
+      if (surfacePalette === 'custom' && /^#[0-9a-f]{6}$/i.test(String(surfaceCustom || '').trim())) {
+        root.style.setProperty('--surface', String(surfaceCustom).trim());
+      } else {
+        root.style.removeProperty('--surface');
+      }
 
       if (articleSurface === 'sheet' && /^#[0-9a-f]{6}$/i.test(String(articleBgCustom || '').trim())) {
         root.style.setProperty('--article-sheet-custom', String(articleBgCustom).trim());
@@ -144,6 +180,9 @@
       else clearCustomAccentVars(root);
     } else {
       root.setAttribute('data-accent', 'neutral');
+      root.style.removeProperty('--bg');
+      root.style.removeProperty('--header-bg');
+      root.style.removeProperty('--surface');
       root.style.removeProperty('--article-sheet-custom');
       clearCustomAccentVars(root);
     }

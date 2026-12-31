@@ -1407,8 +1407,13 @@ async function renderSettings(main) {
   let activeHomeLayout = settings.home_layout === 'list' ? 'list' : 'grid';
   let activeCardBorder = ['thin', 'bold', 'floating'].includes(settings.card_border) ? settings.card_border : 'thin';
   let activeCyberBg = settings.cyber_bg || 'grid';
-  const cyberUserVal = settings.cyber_user || 'zarev';
-  const cyberCmdVal = settings.cyber_cmd || 'sudo rm -rf /*';
+  const cyberPromptEnabled = settings.cyber_prompt_enabled !== 'false';
+  const cyberUserVal = settings.cyber_user ?? 'admin';
+  const fallbackHostVal = String(settings.title || 'belgipress').split(' - ')[0].trim().toLowerCase().replace(/[^a-z0-9-]+/g, '') || 'belgipress';
+  const cyberHostVal = settings.cyber_host || '';
+  const cyberPathVal = settings.cyber_path ?? '~';
+  const cyberSymbolVal = settings.cyber_symbol ?? '$';
+  const cyberCmdVal = settings.cyber_cmd ?? 'docker compose up -d';
 
   const carouselEnabled = settings.carousel_enabled !== 'false';
   const carouselCount = settings.carousel_count || '5';
@@ -1481,10 +1486,35 @@ async function renderSettings(main) {
     { id: '20', label: 'Doux / Belginux (20 px)' }
   ];
 
-  const heroBgChoices = [
+  const surfacePalettes = [
+    { id: 'deep', name: 'Charbon profond (Belginux)', bg: '#111214', card: '#181a1f' },
+    { id: 'slate', name: 'Ardoise mat (Détaché)', bg: '#22252b', card: '#17191d' },
+    { id: 'oled', name: 'Noir OLED', bg: '#07080a', card: '#111318' },
+    { id: 'midnight', name: 'Bleu nuit', bg: '#0b1120', card: '#131c31' },
+    { id: 'custom', name: 'Personnalisé', bg: activePreset.bg_custom || '#111214', card: activePreset.surface_custom || '#181a1f' }
+  ];
+
+  const editorialHeroBgs = [
     { id: 'solid', name: 'Sobre (Uni)', desc: 'Fond pur sans motif' },
     { id: 'glow', name: 'Halo doux', desc: 'Lueur subtile couleur accent' },
-    ...cyberBgs
+    { id: 'aurora', name: 'Aurore douce', desc: 'Double dégradé organique subtil' },
+    { id: 'spotlight', name: 'Projecteur zénithal', desc: 'Lueur douce centrée en haut' },
+    { id: 'mesh', name: 'Mesh dégradé', desc: 'Dégradé multicouche léger' },
+    { id: 'noise', name: 'Grain mat', desc: 'Texture papier/cinéma ultra-fine' }
+  ];
+
+  const heroBgChoices = [...editorialHeroBgs, ...cyberBgs];
+
+  const headerStyles = [
+    { id: 'glass', label: 'Vitré translucide' },
+    { id: 'solid', label: 'Opaque uni' },
+    { id: 'minimal', label: 'Minimal sans bordure' }
+  ];
+
+  const readingWidths = [
+    { id: 'compact', label: 'Compacte' },
+    { id: 'balanced', label: 'Équilibrée' },
+    { id: 'wide', label: 'Large' }
   ];
 
   main.innerHTML = `
@@ -1620,6 +1650,33 @@ async function renderSettings(main) {
           </div>
 
           <div class="form-group">
+            <label>Ambiance & couleurs de fond du site (indépendant du style de cartes)</label>
+            <div class="accent-swatch-row">
+              ${surfacePalettes.map(sp => `
+                <button type="button" class="accent-swatch-btn ${(activePreset.surface_palette || 'deep') === sp.id ? 'active' : ''}" data-preset-palette="${sp.id}">
+                  <span style="display:inline-flex;align-items:center;gap:2px;">
+                    <span class="accent-swatch-dot" style="background:${sp.bg};border:1px solid rgba(255,255,255,0.22);"></span>
+                    <span class="accent-swatch-dot" style="background:${sp.card};border:1px solid rgba(255,255,255,0.22);"></span>
+                  </span>
+                  <span>${esc(sp.name)}</span>
+                </button>
+              `).join('')}
+            </div>
+            ${(activePreset.surface_palette || 'deep') === 'custom' ? `
+              <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center;">
+                <label class="accent-swatch-btn active" style="cursor:pointer;">
+                  <input type="color" id="customSiteBgInput" value="${esc(activePreset.bg_custom || '#111214')}" style="width:18px;height:18px;border:none;padding:0;background:none;cursor:pointer;">
+                  <span>Fond de page (${esc(activePreset.bg_custom || '#111214')})</span>
+                </label>
+                <label class="accent-swatch-btn active" style="cursor:pointer;">
+                  <input type="color" id="customSiteSurfaceInput" value="${esc(activePreset.surface_custom || '#181a1f')}" style="width:18px;height:18px;border:none;padding:0;background:none;cursor:pointer;">
+                  <span>Fond des cartes (${esc(activePreset.surface_custom || '#181a1f')})</span>
+                </label>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="form-group">
             <label>Corps des articles (Feuille de lecture)</label>
             <div class="preset-pill-row" style="align-items:center;">
               <button type="button" class="preset-pill-btn ${(activePreset.article_surface || 'sheet') === 'sheet' ? 'active' : ''}" data-preset-article-surface="sheet">Feuille détachée (Belginux)</button>
@@ -1631,6 +1688,25 @@ async function renderSettings(main) {
                 </label>
                 ${activePreset.article_bg_custom ? '<button type="button" class="btn btn-ghost btn-sm" id="resetArticleBgBtn">Réinit. auto</button>' : ''}
               ` : ''}
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Style de l'en-tête</label>
+              <div class="preset-pill-row">
+                ${headerStyles.map(hs => `
+                  <button type="button" class="preset-pill-btn ${(activePreset.header_style || 'glass') === hs.id ? 'active' : ''}" data-preset-header="${hs.id}">${esc(hs.label)}</button>
+                `).join('')}
+              </div>
+            </div>
+            <div class="form-group">
+              <label>Largeur de lecture des articles</label>
+              <div class="preset-pill-row">
+                ${readingWidths.map(rw => `
+                  <button type="button" class="preset-pill-btn ${(activePreset.reading_width || 'balanced') === rw.id ? 'active' : ''}" data-preset-reading-width="${rw.id}">${esc(rw.label)}</button>
+                `).join('')}
+              </div>
             </div>
           </div>
 
@@ -1658,19 +1734,54 @@ async function renderSettings(main) {
           </div>
 
           <div class="form-group">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
-              <label style="margin:0;">Fond du Hero</label>
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span class="muted" style="font-size:12px;">Prompt :</span>
-                <input type="text" id="cyberUserInput" class="input" style="width:90px;padding:5px 8px;font-family:var(--mono);font-size:12.5px;" value="${esc(cyberUserVal)}" placeholder="zarev">
-                <input type="text" id="cyberCmdInput" class="input" style="width:160px;padding:5px 8px;font-family:var(--mono);font-size:12.5px;" value="${esc(cyberCmdVal)}" placeholder="sudo rm -rf /*">
-                <button type="button" class="btn btn-sm" id="saveCyberUserBtn">OK</button>
-              </div>
-            </div>
-            <div class="preset-pill-row">
-              ${heroBgChoices.map(bg => `
+            <label>Fond du Hero — Éditoriaux & Modernes</label>
+            <div class="preset-pill-row" style="margin-bottom:10px;">
+              ${editorialHeroBgs.map(bg => `
                 <button type="button" class="preset-pill-btn ${activePreset.hero_bg === bg.id ? 'active' : ''}" data-preset-hero-bg="${bg.id}" title="${esc(bg.desc)}">${esc(bg.name)}</button>
               `).join('')}
+            </div>
+            <label style="font-size:12px;opacity:0.85;">Motifs Techniques & Cyber</label>
+            <div class="preset-pill-row">
+              ${cyberBgs.map(bg => `
+                <button type="button" class="preset-pill-btn ${activePreset.hero_bg === bg.id ? 'active' : ''}" data-preset-hero-bg="${bg.id}" title="${esc(bg.desc)}">${esc(bg.name)}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="form-group" style="padding-top:12px;border-top:1px solid var(--border);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+              <div>
+                <label style="margin:0;">Prompt terminal du Hero (chaque partie personnalisable)</label>
+                <div id="promptLivePreview" style="margin-top:6px;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--border-strong);background:var(--bg-elevated);font-family:var(--mono);font-size:12.5px;"></div>
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;color:var(--text);">
+                <input type="checkbox" id="cyberPromptEnabled" ${cyberPromptEnabled ? 'checked' : ''}> Afficher le prompt
+              </label>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;align-items:end;">
+              <div class="form-group" style="margin:0;">
+                <label for="cyberUserInput" style="font-size:11.5px;">Utilisateur</label>
+                <input type="text" id="cyberUserInput" class="input" style="padding:6px 9px;font-family:var(--mono);font-size:12.5px;" value="${esc(cyberUserVal)}" placeholder="zarev">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label for="cyberHostInput" style="font-size:11.5px;">Hôte (vide = titre site)</label>
+                <input type="text" id="cyberHostInput" class="input" style="padding:6px 9px;font-family:var(--mono);font-size:12.5px;" value="${esc(cyberHostVal)}" placeholder="${esc(fallbackHostVal)}">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label for="cyberPathInput" style="font-size:11.5px;">Chemin</label>
+                <input type="text" id="cyberPathInput" class="input" style="padding:6px 9px;font-family:var(--mono);font-size:12.5px;" value="${esc(cyberPathVal)}" placeholder="~">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label for="cyberSymbolInput" style="font-size:11.5px;">Symbole</label>
+                <input type="text" id="cyberSymbolInput" class="input" style="padding:6px 9px;font-family:var(--mono);font-size:12.5px;" value="${esc(cyberSymbolVal)}" placeholder="$">
+              </div>
+              <div class="form-group" style="margin:0;grid-column:span 2;">
+                <label for="cyberCmdInput" style="font-size:11.5px;">Commande</label>
+                <input type="text" id="cyberCmdInput" class="input" style="padding:6px 9px;font-family:var(--mono);font-size:12.5px;" value="${esc(cyberCmdVal)}" placeholder="sudo rm -rf /*">
+              </div>
+              <div>
+                <button type="button" class="btn btn-primary btn-sm" id="saveCyberUserBtn" style="width:100%;">Enregistrer le prompt</button>
+              </div>
             </div>
           </div>
         </div>
@@ -1884,13 +1995,18 @@ async function renderSettings(main) {
         accent: merged.accent,
         customAccent: merged.custom_accent,
         cardBorder: merged.card_border,
+        surfacePalette: merged.surface_palette,
+        bgCustom: merged.bg_custom,
+        surfaceCustom: merged.surface_custom,
         articleSurface: merged.article_surface,
         articleBgCustom: merged.article_bg_custom,
         codeStyle: merged.code_style,
         codeLines: merged.code_lines,
         radius: merged.radius,
         heroBg: merged.hero_bg,
-        cyberBg: merged.hero_bg
+        cyberBg: merged.hero_bg,
+        headerStyle: merged.header_style,
+        readingWidth: merged.reading_width
       });
       if (toastMsg) showToast(toastMsg);
       renderSettings(main);
@@ -1961,6 +2077,34 @@ async function renderSettings(main) {
     btn.addEventListener('click', () => {
       const labels = { thin: 'Bord à bord', bold: 'Encadrées (Belginux)', floating: 'Flottantes (Détachées)' };
       saveActivePreset({ card_border: btn.dataset.presetBorder }, `Cartes « ${labels[btn.dataset.presetBorder]} » pour ${activeThemeMeta.name}.`);
+    });
+  });
+
+  main.querySelectorAll('[data-preset-palette]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const sp = surfacePalettes.find(x => x.id === btn.dataset.presetPalette);
+      saveActivePreset({ surface_palette: btn.dataset.presetPalette }, `Ambiance « ${sp?.name || btn.dataset.presetPalette} » appliquée à ${activeThemeMeta.name}.`);
+    });
+  });
+
+  document.getElementById('customSiteBgInput')?.addEventListener('change', (e) => {
+    saveActivePreset({ surface_palette: 'custom', bg_custom: e.target.value }, `Fond de page ${e.target.value} appliqué.`);
+  });
+  document.getElementById('customSiteSurfaceInput')?.addEventListener('change', (e) => {
+    saveActivePreset({ surface_palette: 'custom', surface_custom: e.target.value }, `Fond des cartes ${e.target.value} appliqué.`);
+  });
+
+  main.querySelectorAll('[data-preset-header]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const hs = headerStyles.find(x => x.id === btn.dataset.presetHeader);
+      saveActivePreset({ header_style: btn.dataset.presetHeader }, `En-tête « ${hs?.label || btn.dataset.presetHeader} » appliqué.`);
+    });
+  });
+
+  main.querySelectorAll('[data-preset-reading-width]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const rw = readingWidths.find(x => x.id === btn.dataset.presetReadingWidth);
+      saveActivePreset({ reading_width: btn.dataset.presetReadingWidth }, `Largeur de lecture « ${rw?.label || btn.dataset.presetReadingWidth} » appliquée.`);
     });
   });
 
@@ -2053,15 +2197,49 @@ async function renderSettings(main) {
     }
   });
 
+  function updatePromptPreview() {
+    const prev = document.getElementById('promptLivePreview');
+    if (!prev) return;
+    const enabled = document.getElementById('cyberPromptEnabled')?.checked;
+    if (!enabled) {
+      prev.innerHTML = '<span class="muted">Prompt masqué</span>';
+      return;
+    }
+    const u = document.getElementById('cyberUserInput')?.value.trim() || '';
+    const h = document.getElementById('cyberHostInput')?.value.trim() || fallbackHostVal;
+    const p = document.getElementById('cyberPathInput')?.value.trim() || '';
+    const sym = document.getElementById('cyberSymbolInput')?.value.trim() || '$';
+    const cmd = document.getElementById('cyberCmdInput')?.value.trim() || '';
+    const uh = u && h ? `${u}@${h}` : (u || h);
+    const prefix = `${uh}${p ? `:${p}` : ''}${sym}`;
+    prev.innerHTML = `<strong style="color:var(--text);">${esc(prefix)}</strong>${cmd ? ` <span class="muted">${esc(cmd)}</span>` : ''}`;
+  }
+  ['cyberPromptEnabled', 'cyberUserInput', 'cyberHostInput', 'cyberPathInput', 'cyberSymbolInput', 'cyberCmdInput'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', updatePromptPreview);
+    document.getElementById(id)?.addEventListener('change', updatePromptPreview);
+  });
+  updatePromptPreview();
+
   document.getElementById('saveCyberUserBtn')?.addEventListener('click', async () => {
-    const val = document.getElementById('cyberUserInput').value.trim() || 'zarev';
-    const cmd = document.getElementById('cyberCmdInput').value.trim() || 'sudo rm -rf /*';
+    const enabled = document.getElementById('cyberPromptEnabled').checked ? 'true' : 'false';
+    const user = document.getElementById('cyberUserInput').value.trim();
+    const host = document.getElementById('cyberHostInput').value.trim();
+    const pathVal = document.getElementById('cyberPathInput').value.trim();
+    const symbol = document.getElementById('cyberSymbolInput').value.trim() || '$';
+    const cmd = document.getElementById('cyberCmdInput').value.trim();
     try {
       await api('/api/admin/settings', {
         method: 'PUT',
-        body: JSON.stringify({ cyber_user: val, cyber_cmd: cmd })
+        body: JSON.stringify({
+          cyber_prompt_enabled: enabled,
+          cyber_user: user,
+          cyber_host: host,
+          cyber_path: pathVal,
+          cyber_symbol: symbol,
+          cyber_cmd: cmd
+        })
       });
-      showToast(`Prompt mis à jour : ${val}@...:~$ ${cmd}`);
+      showToast('Prompt terminal enregistré !');
     } catch (err) {
       showToast(err.message, 'error');
     }

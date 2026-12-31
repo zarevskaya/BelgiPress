@@ -165,8 +165,12 @@ function initDb() {
     carousel_dots: 'true',
     carousel_pause_hover: 'true',
     cyber_bg: 'grid',
-    cyber_user: 'zarev',
-    cyber_cmd: 'sudo rm -rf /*',
+    cyber_prompt_enabled: 'true',
+    cyber_user: 'admin',
+    cyber_host: '',
+    cyber_path: '~',
+    cyber_symbol: '$',
+    cyber_cmd: 'docker compose up -d',
     theme_presets: '{}',
     navigation: JSON.stringify([
       { label: 'Accueil', url: '/' }

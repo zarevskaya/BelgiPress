@@ -130,13 +130,18 @@ async function loadSite() {
     accent: preset.accent,
     customAccent: preset.custom_accent,
     cardBorder: preset.card_border,
+    surfacePalette: preset.surface_palette,
+    bgCustom: preset.bg_custom,
+    surfaceCustom: preset.surface_custom,
     articleSurface: preset.article_surface,
     articleBgCustom: preset.article_bg_custom,
     codeStyle: preset.code_style,
     codeLines: preset.code_lines,
     radius: preset.radius,
     heroBg: preset.hero_bg,
-    cyberBg: preset.hero_bg
+    cyberBg: preset.hero_bg,
+    headerStyle: preset.header_style,
+    readingWidth: preset.reading_width
   });
 
   // Clean navigation: 6 primary items + "Plus ▾" dropdown for the rest
@@ -455,17 +460,26 @@ async function renderHome(params = {}) {
   document.title = activeTagObj ? `${activeTagObj.name} — ${s.title || 'BelgiPress'}` : (s.title || 'BelgiPress');
 
   const activeTheme = s.site_theme === 'bento' ? 'editorial' : (s.site_theme || 'editorial');
-  const cyberUser = (s.cyber_user || 'zarev').trim() || 'zarev';
-  const cyberCmd = (s.cyber_cmd || 'sudo rm -rf /*').trim() || 'sudo rm -rf /*';
-  const hostSlug = shortSiteTitle(s.title).toLowerCase().replace(/[^a-z0-9]+/g, '') || 'belginux';
-  const eyebrowHtml = `<span class="cyber-prompt">${esc(cyberUser)}@${esc(hostSlug)}:~$</span> <span>${activeTagObj ? `cd ./tags/${esc(activeTagObj.slug)}` : esc(cyberCmd)}</span><span class="cyber-cursor" aria-hidden="true"></span>`;
+  const promptEnabled = s.cyber_prompt_enabled !== 'false';
+  const cyberUser = String(s.cyber_user ?? 'admin').trim();
+  const fallbackHost = shortSiteTitle(s.title).toLowerCase().replace(/[^a-z0-9-]+/g, '') || 'belgipress';
+  const cyberHost = String(s.cyber_host || '').trim() || fallbackHost;
+  const cyberPath = String(s.cyber_path ?? '~').trim();
+  const cyberSymbol = String(s.cyber_symbol ?? '$').trim() || '$';
+  const cyberCmd = String(s.cyber_cmd ?? 'docker compose up -d').trim();
+  const userHostPart = cyberUser && cyberHost ? `${cyberUser}@${cyberHost}` : (cyberUser || cyberHost);
+  const promptPrefix = `${userHostPart}${cyberPath ? `:${cyberPath}` : ''}${cyberSymbol}`;
+  const cmdPart = activeTagObj ? `cd ./tags/${activeTagObj.slug}` : cyberCmd;
+  const eyebrowHtml = promptEnabled
+    ? `<div class="hero-eyebrow terminal-eyebrow"><span class="cyber-prompt">${esc(promptPrefix)}</span>${cmdPart ? ` <span>${esc(cmdPart)}</span>` : ''}<span class="cyber-cursor" aria-hidden="true"></span></div>`
+    : '';
 
   appEl.innerHTML = `
     <section class="site-hero">
       <div class="container">
         <div class="hero-top">
           <div>
-            <div class="hero-eyebrow terminal-eyebrow">${eyebrowHtml}</div>
+            ${eyebrowHtml}
             <h1>${esc(activeTagObj ? activeTagObj.name : (s.title || 'BelgiPress'))}</h1>
             <p>${esc(activeTagObj?.description || s.description || '')}</p>
           </div>
