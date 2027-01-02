@@ -2615,6 +2615,7 @@ async function renderSeriesPage(slug) {
             ${posts.map((p, idx) => `
               <a class="series-page-item" href="/${esc(p.slug)}/">
                 <span class="series-page-num">${p.series_order || (idx + 1)}</span>
+                ${p.feature_image ? `<div class="series-page-thumb"><img src="${esc(p.feature_image)}" alt="${esc(p.title)}" loading="lazy" decoding="async"></div>` : ''}
                 <div class="series-page-body">
                   <h3>${esc(p.title)}</h3>
                   <p class="muted">${esc(p.custom_excerpt || p.excerpt || '')}</p>
