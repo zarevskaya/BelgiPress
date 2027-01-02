@@ -425,11 +425,16 @@
 
     focusStart() {
       let first = this.canvas.firstElementChild;
-      if (!first || first.getAttribute('contenteditable') === 'false') {
+      const isCleanEmptyP = first && first.tagName === 'P' &&
+        first.getAttribute('contenteditable') !== 'false' &&
+        (first.textContent || '').trim() === '' &&
+        !first.querySelector('img, video, iframe, hr, table');
+      if (!isCleanEmptyP) {
         const p = document.createElement('p');
         p.innerHTML = '<br>';
         this.canvas.prepend(p);
         first = p;
+        this.onChange();
       }
       const range = document.createRange();
       range.setStart(first, 0);
@@ -981,6 +986,23 @@
       const block = this._getCurrentBlock();
       if (!block) return;
       const text = block.textContent || '';
+
+      // Exit an empty blockquote cleanly into a normal paragraph on Enter or Backspace
+      if (block.tagName === 'BLOCKQUOTE' && (e.key === 'Enter' || e.key === 'Backspace') && text.trim() === '') {
+        e.preventDefault();
+        const p = document.createElement('p');
+        p.innerHTML = '<br>';
+        block.replaceWith(p);
+        const range = document.createRange();
+        range.setStart(p, 0);
+        range.collapse(true);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        this._positionPlusButton();
+        this.onChange();
+        return;
+      }
 
       // Live Markdown shortcuts on Space
       if (e.key === ' ' && block.tagName === 'P') {
