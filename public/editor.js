@@ -225,8 +225,8 @@
           <div class="gp-emoji-menu hidden" role="listbox"></div>
           <input type="file" class="gp-file-single hidden" accept="image/*">
           <input type="file" class="gp-file-multi hidden" accept="image/*" multiple>
-          <input type="file" class="gp-file-video hidden" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v">
-          <input type="file" class="gp-file-attach hidden" accept=".pdf,.zip,.tar,.gz,.tgz,.txt,.yml,.yaml,.json,.sh,.conf,.md,.csv">
+          <input type="file" class="gp-file-video hidden" accept="video/*">
+          <input type="file" class="gp-file-attach hidden">
 
           <div class="gp-modal-backdrop hidden">
             <div class="gp-modal-card">
@@ -1437,7 +1437,7 @@
           <strong id="gpVidFileLabel">Glissez une vidéo MP4 / WebM / MOV ici</strong>
           <span class="muted" style="font-size:12px;">ou cliquez pour parcourir (jusqu'à 250 Mo)</span>
         </label>
-        <input type="file" id="gpVidFileInput" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" class="hidden">
+        <input type="file" id="gpVidFileInput" accept="video/*" class="hidden">
         <div style="display:flex;gap:8px;align-items:center;margin:12px 0;">
           <button type="button" class="btn btn-sm" id="gpVidPickLib">Choisir dans la médiathèque</button>
           <span class="muted" style="font-size:12px;" id="gpVidLibHint"></span>
@@ -1724,7 +1724,7 @@
           <strong id="gpFileLabel">Glissez un fichier ici (PDF, ZIP, YAML, SH, DOCX…)</strong>
           <span class="muted" style="font-size:12px;">ou cliquez pour parcourir (jusqu'à 250 Mo)</span>
         </label>
-        <input type="file" id="gpFileInput" accept=".pdf,.zip,.tar,.gz,.tgz,.7z,.xz,.bz2,.txt,.yml,.yaml,.json,.sh,.conf,.ini,.toml,.xml,.md,.csv,.docx,.xlsx,.odt,.ods,.epub" class="hidden">
+        <input type="file" id="gpFileInput" class="hidden">
         <div style="display:flex;gap:8px;align-items:center;margin:12px 0;">
           <button type="button" class="btn btn-sm" id="gpFilePickLib">Choisir dans la médiathèque</button>
           <span class="muted" style="font-size:12px;" id="gpFileLibHint"></span>
@@ -2021,7 +2021,7 @@
       this.modalTitle.textContent = title;
       this.modalBody.innerHTML = bodyHtml;
       this.modalBackdrop.classList.remove('hidden');
-      const firstInput = this.modalBody.querySelector('input, textarea');
+      const firstInput = this.modalBody.querySelector('input:not([type="file"]):not(.hidden), textarea');
       firstInput?.focus();
 
       const close = () => {

@@ -1604,7 +1604,7 @@ async function renderMedia(main, state = { q: '', page: 1, kind: 'all' }) {
         <button type="button" class="btn" id="scanOrphansBtn">Nettoyer les orphelins</button>
         <label class="btn btn-primary" style="cursor:pointer;">
           + Téléverser (image, vidéo, fichier)
-          <input type="file" id="mediaUploadInput" accept="image/*,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v,.pdf,.zip,.tar,.gz,.tgz,.yml,.yaml,.txt,.json,.sh,.md,.csv" class="hidden">
+          <input type="file" id="mediaUploadInput" class="hidden">
         </label>
       </div>
     </div>

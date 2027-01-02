@@ -1935,6 +1935,7 @@ app.delete('/api/admin/redirects/:id', requireAuth, (req, res) => {
 
 app.get([ADMIN_PATH, `${ADMIN_PATH}/*`], (req, res) => {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Cache-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
 });
 
