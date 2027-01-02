@@ -145,8 +145,12 @@
   ];
 
   const SLASH_ITEMS = [
-    { id: 'image', group: 'Contenu principal', label: 'Image', hint: '/image', keywords: 'image photo img upload', icon: createSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>') },
+    { id: 'image', group: 'Contenu principal', label: 'Image (téléverser)', hint: '/image', keywords: 'image photo img upload', icon: createSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>') },
+    { id: 'mediatheque', group: 'Contenu principal', label: 'Médiathèque', hint: '/mediatheque', keywords: 'mediatheque media image bibliotheque existante', icon: createSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/>') },
+    { id: 'video', group: 'Contenu principal', label: 'Vidéo (MP4 / WebM)', hint: '/video', keywords: 'video mp4 webm film upload media', icon: createSvg('<rect x="2" y="5" width="15" height="14" rx="2"/><polygon points="23 7 17 12 23 17 23 7"/>') },
+    { id: 'file', group: 'Contenu principal', label: 'Fichier joint (PDF, ZIP, YAML…)', hint: '/fichier', keywords: 'fichier file joint attachment pdf zip yaml download telecharger', icon: createSvg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/>') },
     { id: 'code', group: 'Contenu principal', label: 'Bloc de code', hint: '/code', keywords: 'code yaml yml bash docker snippet pre', icon: createSvg('<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>') },
+    { id: 'table', group: 'Contenu principal', label: 'Tableau', hint: '/tableau', keywords: 'table tableau grille colonnes lignes', icon: createSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="12" y1="3" x2="12" y2="21"/>') },
     { id: 'bookmark', group: 'Contenu principal', label: 'Bookmark / Lien GitHub', hint: '/bookmark', keywords: 'bookmark github repo lien carte link', icon: createSvg('<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>') },
     { id: 'divider', group: 'Contenu principal', label: 'Séparateur', hint: '/divider', keywords: 'divider hr ligne separateur', icon: createSvg('<line x1="3" y1="12" x2="21" y2="12"/>') },
     { id: 'callout', group: 'Contenu principal', label: 'Encadré (Callout)', hint: '/callout', keywords: 'callout info note astuce warning encadre', icon: createSvg('<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>') },
@@ -160,10 +164,19 @@
     { id: 'embed', group: 'Intégrations', label: 'Autre intégration...', hint: '/embed', keywords: 'embed iframe url autre', icon: createSvg('<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>') }
   ];
 
+  function formatFileSize(bytes) {
+    const n = Number(bytes || 0);
+    if (n < 1024) return `${n} o`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} Ko`;
+    return `${(n / (1024 * 1024)).toFixed(1)} Mo`;
+  }
+
   class BelgiPressEditor {
     constructor(hostEl, options = {}) {
       this.host = hostEl;
       this.uploadImage = options.uploadImage;
+      this.uploadFile = options.uploadFile || options.uploadImage;
+      this.pickMedia = options.pickMedia || null;
       this.fetchBookmark = options.fetchBookmark;
       this.onChange = options.onChange || (() => {});
       this.onToast = options.onToast || (() => {});
@@ -212,6 +225,8 @@
           <div class="gp-emoji-menu hidden" role="listbox"></div>
           <input type="file" class="gp-file-single hidden" accept="image/*">
           <input type="file" class="gp-file-multi hidden" accept="image/*" multiple>
+          <input type="file" class="gp-file-video hidden" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v">
+          <input type="file" class="gp-file-attach hidden" accept=".pdf,.zip,.tar,.gz,.tgz,.txt,.yml,.yaml,.json,.sh,.conf,.md,.csv">
 
           <div class="gp-modal-backdrop hidden">
             <div class="gp-modal-card">
@@ -237,6 +252,8 @@
       this.emojiMenu = this.host.querySelector('.gp-emoji-menu');
       this.fileSingle = this.host.querySelector('.gp-file-single');
       this.fileMulti = this.host.querySelector('.gp-file-multi');
+      this.fileVideo = this.host.querySelector('.gp-file-video');
+      this.fileAttach = this.host.querySelector('.gp-file-attach');
       this.modalBackdrop = this.host.querySelector('.gp-modal-backdrop');
       this.modalTitle = this.host.querySelector('.gp-modal-title');
       this.modalBody = this.host.querySelector('.gp-modal-body');
@@ -327,6 +344,18 @@
         if (files.length) await this._insertGallery(files);
       });
 
+      this.fileVideo.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        this.fileVideo.value = '';
+        if (file) await this._insertUploadedVideo(file);
+      });
+
+      this.fileAttach.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        this.fileAttach.value = '';
+        if (file) await this._insertUploadedAttachment(file);
+      });
+
       // Close menus when clicking outside
       this._onDocClick = (e) => {
         if (!this.host.contains(e.target)) {
@@ -343,10 +372,38 @@
       document.removeEventListener('mousedown', this._onDocClick);
     }
 
+    focusStart() {
+      let first = this.canvas.firstElementChild;
+      if (!first || first.getAttribute('contenteditable') === 'false') {
+        const p = document.createElement('p');
+        p.innerHTML = '<br>';
+        this.canvas.prepend(p);
+        first = p;
+      }
+      const range = document.createRange();
+      range.setStart(first, 0);
+      range.collapse(true);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      this.canvas.focus();
+      this._positionPlusButton();
+    }
+
+    _ensureTrailingParagraph() {
+      const last = this.canvas.lastElementChild;
+      if (!last || last.tagName !== 'P' || last.getAttribute('contenteditable') === 'false') {
+        const p = document.createElement('p');
+        p.innerHTML = '<br>';
+        this.canvas.appendChild(p);
+      }
+    }
+
     setHtml(html) {
       const cleaned = (html || '').trim();
       this.canvas.innerHTML = cleaned || '<p><br></p>';
       this._hydrateCards();
+      this._ensureTrailingParagraph();
       this._positionPlusButton();
     }
 
@@ -365,19 +422,21 @@
         card.replaceWith(pre);
       });
 
-      // Remove editor-only delete buttons & contenteditable attributes
-      clone.querySelectorAll('.gp-card-del').forEach(el => el.remove());
+      // Remove editor-only toolbars, delete buttons & contenteditable attributes
+      clone.querySelectorAll('.gp-card-del, .gp-card-tools').forEach(el => el.remove());
       clone.querySelectorAll('[contenteditable]').forEach(el => el.removeAttribute('contenteditable'));
       clone.querySelectorAll('.gp-editable-card').forEach(el => el.classList.remove('gp-editable-card'));
 
       // Remove trailing empty <p><br></p>
-      const out = clone.innerHTML.trim();
-      return out === '<p><br></p>' ? '' : out;
+      while (clone.lastElementChild && clone.lastElementChild.tagName === 'P' && (clone.lastElementChild.innerHTML.trim() === '' || clone.lastElementChild.innerHTML.trim() === '<br>')) {
+        clone.lastElementChild.remove();
+      }
+      return clone.innerHTML.trim();
     }
 
     getWordCount() {
       const clone = this.canvas.cloneNode(true);
-      clone.querySelectorAll('.gp-card-del, select').forEach(el => el.remove());
+      clone.querySelectorAll('.gp-card-del, .gp-card-tools, select').forEach(el => el.remove());
       const text = (clone.textContent || '').replace(/\s+/g, ' ').trim();
       return text ? text.split(' ').length : 0;
     }
@@ -394,27 +453,81 @@
         pre.replaceWith(card);
       });
 
-      this.canvas.querySelectorAll('figure.kg-card, div.kg-callout-card, details.kg-toggle-card, div.kg-button-card').forEach(el => {
+      this.canvas.querySelectorAll('figure.kg-card, div.kg-callout-card, details.kg-toggle-card, div.kg-button-card, div.kg-html-card, div.kg-file-card').forEach(el => {
+        if (el.classList.contains('kg-html-card') || el.classList.contains('kg-file-card') || el.classList.contains('kg-video-card')) {
+          el.contentEditable = 'false';
+        }
         this._attachCardDelete(el);
       });
     }
 
     _attachCardDelete(el) {
-      if (el.querySelector(':scope > .gp-card-del')) return;
+      if (el.querySelector(':scope > .gp-card-tools')) return;
       el.classList.add('gp-editable-card');
+      const tools = document.createElement('div');
+      tools.className = 'gp-card-tools';
+      tools.contentEditable = 'false';
+
+      if (el.classList.contains('kg-html-card')) {
+        el.contentEditable = 'false';
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'gp-card-tool-btn';
+        editBtn.title = 'Modifier le code HTML';
+        editBtn.textContent = 'HTML';
+        editBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const clone = el.cloneNode(true);
+          clone.querySelectorAll('.gp-card-tools, .gp-card-del').forEach(n => n.remove());
+          this._openModal('Modifier le HTML brut', `
+            <div class="form-group">
+              <label>Code HTML</label>
+              <textarea class="textarea textarea-mono" id="gpRawHtml" style="min-height:160px;">${escHtml(clone.innerHTML.trim())}</textarea>
+            </div>
+          `, () => {
+            const raw = document.getElementById('gpRawHtml').value.trim();
+            if (!raw) return false;
+            el.innerHTML = raw;
+            this._attachCardDelete(el);
+            this._focusAfterNode(el);
+            this.onChange();
+          });
+        });
+        tools.appendChild(editBtn);
+      }
+
+      const afterBtn = document.createElement('button');
+      afterBtn.type = 'button';
+      afterBtn.className = 'gp-card-tool-btn';
+      afterBtn.title = 'Insérer un paragraphe dessous (sortir du bloc)';
+      afterBtn.textContent = '↵';
+      afterBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const p = document.createElement('p');
+        p.innerHTML = '<br>';
+        el.after(p);
+        this._focusAfterNode(el);
+        this.onChange();
+      });
+      tools.appendChild(afterBtn);
+
       const del = document.createElement('button');
       del.type = 'button';
-      del.className = 'gp-card-del';
-      del.contentEditable = 'false';
+      del.className = 'gp-card-tool-btn gp-card-tool-del';
       del.title = 'Supprimer ce bloc';
       del.textContent = '×';
       del.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         el.remove();
+        this._ensureTrailingParagraph();
         this.onChange();
       });
-      el.appendChild(del);
+      tools.appendChild(del);
+
+      el.appendChild(tools);
     }
 
     _createCodeCard(initialCode = '', initialLang = 'yml') {
@@ -426,8 +539,9 @@
       const optionsHtml = LANGUAGES.map(l => `<option value="${l.id}" ${l.id === normLang ? 'selected' : ''}>${l.label}</option>`).join('');
 
       card.innerHTML = `
-        <textarea class="gp-code-input" spellcheck="false" placeholder="Tapez ou collez votre code ici..."></textarea>
+        <textarea class="gp-code-input" spellcheck="false" placeholder="Tapez ou collez votre code ici... (Échap ou Ctrl+Entrée pour sortir)"></textarea>
         <select class="gp-code-lang" title="Langage du bloc de code">${optionsHtml}</select>
+        <button type="button" class="gp-card-exit" title="Sortir du bloc (paragraphe dessous)">↵</button>
         <button type="button" class="gp-card-del" title="Supprimer ce bloc">×</button>
       `;
 
@@ -450,16 +564,18 @@
           autoResize();
           this.onChange();
         }
-        // Ctrl+Enter exits the code block into a new paragraph below
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        // Escape or Ctrl+Enter exits the code block into a new paragraph below
+        if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
           e.preventDefault();
           this._focusAfterNode(card);
         }
       });
 
       card.querySelector('.gp-code-lang').addEventListener('change', () => this.onChange());
+      card.querySelector('.gp-card-exit').addEventListener('click', () => this._focusAfterNode(card));
       card.querySelector('.gp-card-del').addEventListener('click', () => {
         card.remove();
+        this._ensureTrailingParagraph();
         this.onChange();
       });
 
@@ -964,6 +1080,54 @@
         return;
       }
 
+      if (id === 'mediatheque') {
+        if (!this.pickMedia) return;
+        this.pickMedia((url) => {
+          const fig = document.createElement('figure');
+          fig.className = 'kg-card kg-image-card';
+          fig.innerHTML = `<img src="${escHtml(url)}" alt="" class="kg-image"><figcaption contenteditable="true" data-placeholder="Ajouter une légende..."></figcaption>`;
+          this._attachCardDelete(fig);
+          this._insertNodeAtBlock(fig, targetBlock);
+        });
+        return;
+      }
+
+      if (id === 'video') {
+        this._pendingBlock = targetBlock;
+        this.fileVideo.click();
+        return;
+      }
+
+      if (id === 'file') {
+        this._pendingBlock = targetBlock;
+        this.fileAttach.click();
+        return;
+      }
+
+      if (id === 'table') {
+        this._openModal('Insérer un tableau', `
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Colonnes</label>
+              <input type="number" class="input" id="gpTblCols" min="1" max="8" value="3">
+            </div>
+            <div class="form-group">
+              <label>Lignes (hors en-tête)</label>
+              <input type="number" class="input" id="gpTblRows" min="1" max="20" value="3">
+            </div>
+          </div>
+        `, () => {
+          const cols = Math.max(1, Math.min(8, parseInt(document.getElementById('gpTblCols').value, 10) || 3));
+          const rows = Math.max(1, Math.min(20, parseInt(document.getElementById('gpTblRows').value, 10) || 3));
+          const tbl = document.createElement('table');
+          const ths = Array.from({ length: cols }, (_, i) => `<th>Colonne ${i + 1}</th>`).join('');
+          const trs = Array.from({ length: rows }, () => `<tr>${Array.from({ length: cols }, () => '<td>Valeur</td>').join('')}</tr>`).join('');
+          tbl.innerHTML = `<thead><tr>${ths}</tr></thead><tbody>${trs}</tbody>`;
+          this._insertNodeAtBlock(tbl, targetBlock);
+        });
+        return;
+      }
+
       if (id === 'gallery') {
         this._pendingBlock = targetBlock;
         this.fileMulti.click();
@@ -1070,6 +1234,7 @@
           if (!raw) return false;
           const wrap = document.createElement('div');
           wrap.className = 'kg-card kg-html-card';
+          wrap.contentEditable = 'false';
           wrap.innerHTML = raw;
           this._attachCardDelete(wrap);
           this._insertNodeAtBlock(wrap, targetBlock);
@@ -1129,6 +1294,51 @@
         this.onToast('Image insérée.');
       } catch (err) {
         this.onToast(err.message || 'Erreur lors de l\'upload', 'error');
+      }
+    }
+
+    async _insertUploadedVideo(file) {
+      if (!this.uploadFile) return;
+      try {
+        this.onToast('Téléversement de la vidéo...');
+        const url = await this.uploadFile(file);
+        const fig = document.createElement('figure');
+        fig.className = 'kg-card kg-video-card';
+        fig.contentEditable = 'false';
+        fig.innerHTML = `<video src="${escHtml(url)}" controls preload="metadata" playsinline></video><figcaption contenteditable="true" data-placeholder="Ajouter une légende..."></figcaption>`;
+        this._attachCardDelete(fig);
+        this._insertNodeAtBlock(fig, this._pendingBlock || this._getCurrentBlock());
+        this._pendingBlock = null;
+        this.onToast('Vidéo insérée.');
+      } catch (err) {
+        this.onToast(err.message || 'Erreur lors de l\'upload vidéo', 'error');
+      }
+    }
+
+    async _insertUploadedAttachment(file) {
+      if (!this.uploadFile) return;
+      try {
+        this.onToast('Téléversement du fichier joint...');
+        const url = await this.uploadFile(file);
+        const card = document.createElement('div');
+        card.className = 'kg-card kg-file-card';
+        card.contentEditable = 'false';
+        const sizeStr = formatFileSize(file.size);
+        card.innerHTML = `
+          <a class="kg-file-card-container" href="${escHtml(url)}" download="${escHtml(file.name)}">
+            <div class="kg-file-card-contents">
+              <div class="kg-file-card-title">${escHtml(file.name)}</div>
+              <div class="kg-file-card-metadata"><span class="kg-file-card-filesize">${escHtml(sizeStr)}</span></div>
+            </div>
+            <span class="kg-file-card-cta">Télécharger ↓</span>
+          </a>
+        `;
+        this._attachCardDelete(card);
+        this._insertNodeAtBlock(card, this._pendingBlock || this._getCurrentBlock());
+        this._pendingBlock = null;
+        this.onToast('Fichier joint inséré.');
+      } catch (err) {
+        this.onToast(err.message || 'Erreur lors de l\'upload du fichier', 'error');
       }
     }
 

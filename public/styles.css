@@ -5133,3 +5133,127 @@ html:not([data-card-border="floating"]) .gp-car-card {
     box-shadow: none !important;
   }
 }
+
+/* ==================== FILE ATTACHMENT CARD & EDITOR CARD TOOLBARS ==================== */
+.article-content .kg-file-card {
+  margin: 22px 0;
+}
+.article-content .kg-file-card-container {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+}
+html[data-article-surface="sheet"] .article-main .kg-file-card-container {
+  background: var(--bg-elevated);
+}
+.article-content .kg-file-card-container:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+  text-decoration: none;
+}
+.article-content .kg-file-card-contents {
+  min-width: 0;
+  flex: 1;
+}
+.article-content .kg-file-card-title {
+  font-weight: 600;
+  font-size: 14.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.article-content .kg-file-card-metadata {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.article-content .kg-file-card-cta {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.article-content .kg-html-card {
+  margin: 20px 0;
+}
+.gp-editor-canvas .kg-html-card {
+  padding: 14px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+}
+
+.gp-editable-card {
+  position: relative;
+}
+.gp-card-tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  transition: opacity 0.14s;
+}
+.gp-editable-card:hover .gp-card-tools,
+.gp-editable-card:focus-within .gp-card-tools {
+  opacity: 1;
+}
+.gp-card-tool-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.gp-card-tool-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.gp-card-tool-del:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.gp-code-card .gp-card-exit {
+  position: absolute;
+  top: 8px;
+  right: 36px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.gp-code-card .gp-card-exit:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.gp-code-card .gp-code-lang {
+  right: 66px;
+}

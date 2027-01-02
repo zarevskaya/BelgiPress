@@ -176,6 +176,13 @@ app.get('/content/images/*', (req, res, next) => {
   next();
 });
 
+// Force download on uploaded attachments (/content/files/*) to prevent inline script execution
+app.use('/content/files', (req, res, next) => {
+  res.setHeader('Content-Disposition', 'attachment');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  next();
+});
+
 // Static assets with long-term caching on uploaded content
 app.use('/content', express.static(path.join(UPLOADS_DIR, 'content'), { maxAge: '365d', immutable: true }));
 app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '30d' }));
@@ -187,14 +194,21 @@ const importUpload = multer({
   limits: { fileSize: 200 * 1024 * 1024 }
 });
 
-// Multer for single image uploads
+const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif', '.ico']);
+const ALLOWED_AV_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.mp3', '.ogg', '.wav']);
+const ALLOWED_FILE_EXTS = new Set(['.pdf', '.zip', '.tar', '.gz', '.tgz', '.txt', '.yml', '.yaml', '.json', '.sh', '.conf', '.md', '.csv']);
+const BLOCKED_MIMES_RE = /^(?:text\/html|application\/xhtml|image\/svg|application\/javascript|text\/javascript|application\/x-javascript)/i;
+
+// Multer for media & attachment uploads
 const mediaStorage = multer.diskStorage({
   destination: (req, file, cb) => {
     const now = new Date();
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const bucket = ALLOWED_IMAGE_EXTS.has(ext) ? 'images' : (ALLOWED_AV_EXTS.has(ext) ? 'media' : 'files');
     const dir = path.join(
       UPLOADS_DIR,
       'content',
-      'images',
+      bucket,
       String(now.getFullYear()),
       String(now.getMonth() + 1).padStart(2, '0')
     );
@@ -203,24 +217,20 @@ const mediaStorage = multer.diskStorage({
   },
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase() || '.bin';
-    const base = slugify(path.basename(file.originalname || 'image', ext)).slice(0, 60);
+    const base = slugify(path.basename(file.originalname || 'file', ext)).slice(0, 60);
     cb(null, `${base}-${Date.now()}${ext}`);
   }
 });
-const ALLOWED_MEDIA_EXTS = new Set([
-  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif', '.ico',
-  '.mp4', '.webm', '.mp3', '.ogg', '.wav'
-]);
-const ALLOWED_MEDIA_MIME_RE = /^(?:image\/(?:jpeg|png|gif|webp|avif|x-icon|vnd\.microsoft\.icon)|video\/(?:mp4|webm)|audio\/(?:mpeg|ogg|wav|webm))$/i;
 
 const mediaUpload = multer({
   storage: mediaStorage,
-  limits: { fileSize: 25 * 1024 * 1024 },
+  limits: { fileSize: 100 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
     const mime = String(file.mimetype || '').toLowerCase();
-    if (!ALLOWED_MEDIA_EXTS.has(ext) || !ALLOWED_MEDIA_MIME_RE.test(mime)) {
-      const err = new Error('Type de fichier non autorisé (images PNG/JPG/WebP/GIF/AVIF ou médias MP4/WebM/MP3 uniquement).');
+    const allowed = ALLOWED_IMAGE_EXTS.has(ext) || ALLOWED_AV_EXTS.has(ext) || ALLOWED_FILE_EXTS.has(ext);
+    if (!allowed || BLOCKED_MIMES_RE.test(mime)) {
+      const err = new Error('Type de fichier non autorisé (images, vidéos MP4/WebM, audio ou pièces jointes PDF/ZIP/YAML/TXT/SH uniquement).');
       err.status = 400;
       return cb(err);
     }
@@ -394,11 +404,11 @@ function cleanHtml(html) {
     ]),
     allowedAttributes: {
       '*': ['class', 'id', 'style'],
-      a: ['href', 'name', 'target', 'rel', 'title'],
+      a: ['href', 'name', 'target', 'rel', 'title', 'download'],
       img: ['src', 'srcset', 'alt', 'title', 'width', 'height', 'loading'],
       iframe: ['src', 'width', 'height', 'frameborder', 'allow', 'allowfullscreen', 'title'],
-      video: ['src', 'controls', 'poster', 'width', 'height', 'autoplay', 'muted', 'loop'],
-      audio: ['src', 'controls'],
+      video: ['src', 'controls', 'poster', 'width', 'height', 'autoplay', 'muted', 'loop', 'preload', 'playsinline'],
+      audio: ['src', 'controls', 'preload'],
       source: ['src', 'type']
     },
     allowedSchemes: ['http', 'https', 'mailto', 'data']
@@ -1138,6 +1148,45 @@ app.delete('/api/admin/posts/:id', requireAuth, (req, res) => {
   const info = db.prepare('DELETE FROM posts WHERE id = ?').run(req.params.id);
   if (info.changes === 0) return res.status(404).json({ error: 'Article introuvable' });
   res.json({ ok: true });
+});
+
+app.post('/api/admin/posts/:id/duplicate', requireAuth, (req, res) => {
+  const src = db.prepare('SELECT * FROM posts WHERE id = ?').get(req.params.id);
+  if (!src) return res.status(404).json({ error: 'Article introuvable' });
+  const [enriched] = enrichPosts([src]);
+
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const title = `${src.title} (copie)`;
+  let slug = `${src.slug}-copie`;
+  if (db.prepare('SELECT id FROM posts WHERE slug = ?').get(slug)) {
+    slug = `${slug}-${Date.now().toString(36)}`;
+  }
+
+  db.prepare(`
+    INSERT INTO posts (
+      id, uuid, title, slug, html, markdown, feature_image, feature_image_alt,
+      feature_image_caption, featured, type, status, custom_excerpt,
+      meta_title, meta_description, codeinjection_head, codeinjection_foot,
+      reading_time, created_at, updated_at, published_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+  `).run(
+    id, crypto.randomUUID(), title, slug, src.html || '', src.markdown || '',
+    src.feature_image || null, src.feature_image_alt || null, src.feature_image_caption || null,
+    src.type || 'post', src.custom_excerpt || null,
+    src.meta_title || null, src.meta_description || null,
+    src.codeinjection_head || null, src.codeinjection_foot || null,
+    src.reading_time || 1, now, now
+  );
+
+  savePostTagsAndAuthors(
+    id,
+    (enriched.tags || []).map(t => t.id),
+    (enriched.authors || []).map(a => a.id),
+    req.user.id
+  );
+  const [post] = enrichPosts([db.prepare('SELECT * FROM posts WHERE id = ?').get(id)]);
+  res.status(201).json({ post });
 });
 
 // Tags CRUD

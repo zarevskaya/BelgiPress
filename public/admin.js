@@ -406,7 +406,11 @@ async function renderDashboard(main) {
 async function renderPostsList(main, type) {
   const label = type === 'page' ? 'Pages' : 'Articles';
   const singular = type === 'page' ? 'Nouvelle page' : 'Nouvel article';
-  const { posts } = await api(`/api/admin/posts?type=${type}`);
+  const [{ posts }, tagsRes] = await Promise.all([
+    api(`/api/admin/posts?type=${type}`),
+    api('/api/admin/tags')
+  ]);
+  const listTags = tagsRes.tags || [];
 
   main.innerHTML = `
     <div class="admin-topbar">
@@ -416,13 +420,27 @@ async function renderPostsList(main, type) {
 
     <div class="card">
       <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
-        <input type="search" id="filterQ" class="input" style="max-width:300px;" placeholder="Filtrer par titre...">
-        <select id="filterStatus" class="select" style="max-width:190px;">
+        <input type="search" id="filterQ" class="input" style="max-width:260px;" placeholder="Filtrer par titre ou slug...">
+        <select id="filterStatus" class="select" style="max-width:175px;">
           <option value="">Tous les statuts</option>
           <option value="published">Publiés</option>
           <option value="draft">Brouillons</option>
           <option value="scheduled">Programmés</option>
           ${type === 'post' ? '<option value="featured">★ À la une (Carrousel)</option>' : ''}
+        </select>
+        ${type === 'post' && listTags.length ? `
+          <select id="filterTag" class="select" style="max-width:185px;">
+            <option value="">Tous les tags</option>
+            ${listTags.map(t => `<option value="${esc(t.id)}">${esc(t.name)} (${t.post_count || 0})</option>`).join('')}
+          </select>
+        ` : ''}
+        <select id="sortPosts" class="select" style="max-width:210px;">
+          <option value="updated_desc">Tri : Modifiés récemment</option>
+          <option value="published_desc">Tri : Publiés récemment</option>
+          <option value="published_asc">Tri : Plus anciens</option>
+          <option value="title_asc">Tri : Titre (A → Z)</option>
+          <option value="title_desc">Tri : Titre (Z → A)</option>
+          ${type === 'post' ? '<option value="views_desc">Tri : Plus vus</option>' : ''}
         </select>
       </div>
       <div class="table-wrap">
@@ -439,15 +457,30 @@ async function renderPostsList(main, type) {
   function renderRows() {
     const q = document.getElementById('filterQ').value.toLowerCase().trim();
     const st = document.getElementById('filterStatus').value;
+    const tagId = document.getElementById('filterTag')?.value || '';
+    const sortBy = document.getElementById('sortPosts').value;
+
     const filtered = posts.filter(p => {
       if (st === 'featured') {
         if (!p.featured) return false;
       } else if (st && p.status !== st) {
         return false;
       }
+      if (tagId && !(p.tags || []).some(t => t.id === tagId)) return false;
       if (q && !p.title.toLowerCase().includes(q) && !p.slug.toLowerCase().includes(q)) return false;
       return true;
     });
+
+    const dateVal = (d) => (d ? new Date(d).getTime() || 0 : 0);
+    filtered.sort((a, b) => {
+      if (sortBy === 'published_desc') return dateVal(b.published_at || b.created_at) - dateVal(a.published_at || a.created_at);
+      if (sortBy === 'published_asc') return dateVal(a.published_at || a.created_at) - dateVal(b.published_at || b.created_at);
+      if (sortBy === 'title_asc') return String(a.title || '').localeCompare(String(b.title || ''), 'fr', { sensitivity: 'base' });
+      if (sortBy === 'title_desc') return String(b.title || '').localeCompare(String(a.title || ''), 'fr', { sensitivity: 'base' });
+      if (sortBy === 'views_desc') return Number(b.views || 0) - Number(a.views || 0);
+      return dateVal(b.updated_at || b.created_at) - dateVal(a.updated_at || a.created_at);
+    });
+
     const tbody = document.getElementById('postsTbody');
     if (!filtered.length) {
       tbody.innerHTML = `<tr><td colspan="${type === 'post' ? 6 : 5}" class="muted" style="text-align:center;padding:28px;">Aucun élément trouvé.</td></tr>`;
@@ -472,6 +505,7 @@ async function renderPostsList(main, type) {
         <td style="text-align:right;white-space:nowrap;">
           ${p.status === 'published' ? `<a href="/${esc(p.slug)}/" target="_blank" class="btn btn-ghost btn-sm">Voir ↗</a>` : ''}
           <button class="btn btn-sm" data-edit="${esc(p.id)}">Éditer</button>
+          <button class="btn btn-ghost btn-sm" data-dup="${esc(p.id)}" title="Dupliquer en brouillon">Dupl.</button>
           <button class="btn btn-danger btn-sm" data-del="${esc(p.id)}">Suppr.</button>
         </td>
       </tr>
@@ -502,6 +536,19 @@ async function renderPostsList(main, type) {
     tbody.querySelectorAll('[data-edit]').forEach(btn => {
       btn.onclick = () => navigate('editor', { id: btn.dataset.edit });
     });
+    tbody.querySelectorAll('[data-dup]').forEach(btn => {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          const res = await api(`/api/admin/posts/${btn.dataset.dup}/duplicate`, { method: 'POST' });
+          showToast('Copie créée en brouillon.');
+          navigate('editor', { id: res.post.id });
+        } catch (err) {
+          showToast(err.message, 'error');
+          btn.disabled = false;
+        }
+      };
+    });
     tbody.querySelectorAll('[data-del]').forEach(btn => {
       btn.onclick = async () => {
         if (!confirm('Supprimer définitivement cet élément ?')) return;
@@ -518,6 +565,8 @@ async function renderPostsList(main, type) {
 
   document.getElementById('filterQ').addEventListener('input', renderRows);
   document.getElementById('filterStatus').addEventListener('change', renderRows);
+  document.getElementById('filterTag')?.addEventListener('change', renderRows);
+  document.getElementById('sortPosts').addEventListener('change', renderRows);
   renderRows();
 }
 
@@ -768,9 +817,20 @@ async function renderEditor(main, opts = {}) {
     document.getElementById('metaDescCount').textContent = `${metaDescInput.value.length}/160`;
   });
 
-  // Autosave local draft + dirty state protection
+  // Enter in title jumps straight to the first paragraph of the editor
+  document.getElementById('edTitle').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (viewMode === 'visual' && activeEditor) activeEditor.focusStart();
+      else document.getElementById('edHtml')?.focus();
+    }
+  });
+
+  // Autosave (localStorage fallback + real server auto-save for drafts after 3s idle)
   const dirtyHintEl = document.getElementById('edDirtyHint');
   let draftSaveTimer = null;
+  let serverAutosaveTimer = null;
+  let isAutosaving = false;
   function markDirty() {
     editorIsDirty = true;
     if (dirtyHintEl) dirtyHintEl.textContent = '· Non enregistré';
@@ -785,10 +845,32 @@ async function renderEditor(main, opts = {}) {
         localStorage.setItem(draftStorageKey, JSON.stringify(snap));
       } catch {}
     }, 800);
+
+    clearTimeout(serverAutosaveTimer);
+    const currentStatus = document.getElementById('edStatus')?.value || post.status;
+    if (currentStatus === 'draft') {
+      serverAutosaveTimer = setTimeout(async () => {
+        if (!editorIsDirty || isAutosaving || currentView !== 'editor') return;
+        const titleVal = (document.getElementById('edTitle')?.value || '').trim();
+        if (!titleVal) return;
+        isAutosaving = true;
+        if (dirtyHintEl) dirtyHintEl.textContent = '· Enregistrement...';
+        try {
+          await save('draft', { silent: true });
+          const hhmm = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+          if (dirtyHintEl) dirtyHintEl.textContent = `· Enregistré auto à ${hhmm}`;
+        } catch {
+          if (dirtyHintEl) dirtyHintEl.textContent = '· Brouillon local';
+        } finally {
+          isAutosaving = false;
+        }
+      }, 3000);
+    }
   }
   function clearDirty() {
     editorIsDirty = false;
     clearTimeout(draftSaveTimer);
+    clearTimeout(serverAutosaveTimer);
     if (dirtyHintEl) dirtyHintEl.textContent = '';
     try { localStorage.removeItem(draftStorageKey); } catch {}
   }
@@ -813,6 +895,8 @@ async function renderEditor(main, opts = {}) {
   activeEditor = new window.BelgiPressEditor(document.getElementById('visualEditorHost'), {
     initialHtml: post.html || '',
     uploadImage: uploadImageFile,
+    uploadFile: uploadImageFile,
+    pickMedia: openMediaPicker,
     fetchBookmark: async (url) => api('/api/admin/bookmark-meta', { method: 'POST', body: JSON.stringify({ url }) }),
     onChange: updateStats,
     onToast: showToast
@@ -875,7 +959,7 @@ async function renderEditor(main, opts = {}) {
     };
   });
 
-  async function save(forceStatus = null) {
+  async function save(forceStatus = null, { silent = false } = {}) {
     const status = forceStatus || document.getElementById('edStatus').value;
     document.getElementById('edStatus').value = status;
     const finalHtml = viewMode === 'visual' ? activeEditor.getHtml() : htmlEl.value;
@@ -887,7 +971,8 @@ async function renderEditor(main, opts = {}) {
       const d = new Date(pubInputVal);
       if (!Number.isNaN(d.getTime())) publishedAt = d.toISOString();
     } else if (status === 'scheduled') {
-      return showToast('Choisissez une date de publication dans Paramètres pour programmer cet article.', 'error');
+      if (!silent) showToast('Choisissez une date de publication dans Paramètres pour programmer cet article.', 'error');
+      return;
     }
 
     const tagIds = Array.from(document.querySelectorAll('.edTagCheck:checked')).map(c => c.value);
@@ -920,9 +1005,10 @@ async function renderEditor(main, opts = {}) {
       badge.className = `badge ${post.status === 'published' ? 'badge-success' : (post.status === 'scheduled' ? 'badge-accent' : 'badge-warning')}`;
       badge.textContent = post.status === 'published' ? 'Publié' : (post.status === 'scheduled' ? 'Programmé' : 'Brouillon');
       document.getElementById('publishBtn').textContent = post.status === 'published' ? 'Mettre à jour' : 'Publier';
-      showToast(status === 'published' ? 'Article publié !' : (status === 'scheduled' ? 'Publication programmée !' : 'Enregistré.'));
+      if (!silent) showToast(status === 'published' ? 'Article publié !' : (status === 'scheduled' ? 'Publication programmée !' : 'Enregistré.'));
     } catch (err) {
-      showToast(err.message, 'error');
+      if (!silent) showToast(err.message, 'error');
+      throw err;
     }
   }
 
