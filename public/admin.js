@@ -1620,6 +1620,11 @@ async function renderMedia(main, state = { q: '', page: 1, kind: 'all' }) {
       `).join('')}
     </div>
 
+    <div id="mediaDropZone" class="gp-video-dropzone" style="margin-bottom:16px;padding:18px 16px;">
+      <strong>Glissez-déposez un ou plusieurs fichiers ici (images, vidéos, PDF, ZIP, YAML…)</strong>
+      <span class="muted" style="font-size:12px;">ou collez directement avec <code>Ctrl+V</code> — sans passer par la fenêtre du navigateur</span>
+    </div>
+
     <div id="mediaUploadProgress" class="gp-upload-progress-card hidden" style="margin-top:0;margin-bottom:18px;"></div>
     <div id="orphanPanel" class="card hidden" style="margin-bottom:18px;"></div>
 
@@ -1723,47 +1728,76 @@ async function renderMedia(main, state = { q: '', page: 1, kind: 'all' }) {
   document.getElementById('mediaPrevBtn')?.addEventListener('click', () => renderMedia(main, { q: state.q, page: Math.max(1, pag.page - 1), kind: kindFilter }));
   document.getElementById('mediaNextBtn')?.addEventListener('click', () => renderMedia(main, { q: state.q, page: Math.min(pag.pages, pag.page + 1), kind: kindFilter }));
 
-  document.getElementById('mediaUploadInput').addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  async function uploadMediaList(files) {
+    const list = Array.from(files || []).filter(Boolean);
+    if (!list.length) return;
     const box = document.getElementById('mediaUploadProgress');
-    const totalMb = (file.size / (1024 * 1024)).toFixed(1);
-    box.classList.remove('hidden');
-    box.innerHTML = `
-      <div class="gp-upload-head">
-        <strong class="gp-upload-name">Téléversement : ${esc(file.name)}</strong>
-        <div style="display:flex;align-items:center;gap:10px;">
-          <span class="gp-upload-stat" id="mUpStat">0% · 0.0 / ${totalMb} Mo</span>
-          <button type="button" class="btn btn-sm" id="mUpCancel">Annuler</button>
+    for (let i = 0; i < list.length; i++) {
+      const file = list[i];
+      const totalMb = (file.size / (1024 * 1024)).toFixed(1);
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="gp-upload-head">
+          <strong class="gp-upload-name">Téléversement (${i + 1}/${list.length}) : ${esc(file.name)}</strong>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="gp-upload-stat" id="mUpStat">0% · 0.0 / ${totalMb} Mo</span>
+            <button type="button" class="btn btn-sm" id="mUpCancel">Annuler</button>
+          </div>
         </div>
-      </div>
-      <div class="gp-upload-bar-track"><div class="gp-upload-bar-fill" id="mUpFill" style="width:0%;"></div></div>
-    `;
-    let abortFn = null;
-    document.getElementById('mUpCancel').onclick = () => { if (abortFn) abortFn(); };
-    const statEl = document.getElementById('mUpStat');
-    const fillEl = document.getElementById('mUpFill');
-    try {
-      await uploadMediaWithProgress(
-        file,
-        ({ loaded, total, percent }) => {
-          const loadedMb = (loaded / (1024 * 1024)).toFixed(1);
-          const tMb = (total / (1024 * 1024)).toFixed(1);
-          fillEl.style.width = `${percent}%`;
-          statEl.textContent = percent >= 100
-            ? `Traitement serveur… (${tMb} Mo)`
-            : `${percent}% · ${loadedMb} / ${tMb} Mo`;
-        },
-        (fn) => { abortFn = fn; }
-      );
-      showToast('Fichier téléversé.');
-      renderMedia(main, { q: '', page: 1, kind: kindFilter });
-    } catch (err) {
-      box.classList.add('hidden');
-      showToast(err.message, 'error');
+        <div class="gp-upload-bar-track"><div class="gp-upload-bar-fill" id="mUpFill" style="width:0%;"></div></div>
+      `;
+      let abortFn = null;
+      document.getElementById('mUpCancel').onclick = () => { if (abortFn) abortFn(); };
+      const statEl = document.getElementById('mUpStat');
+      const fillEl = document.getElementById('mUpFill');
+      try {
+        await uploadMediaWithProgress(
+          file,
+          ({ loaded, total, percent }) => {
+            const loadedMb = (loaded / (1024 * 1024)).toFixed(1);
+            const tMb = (total / (1024 * 1024)).toFixed(1);
+            fillEl.style.width = `${percent}%`;
+            statEl.textContent = percent >= 100
+              ? `Traitement serveur… (${tMb} Mo)`
+              : `${percent}% · ${loadedMb} / ${tMb} Mo`;
+          },
+          (fn) => { abortFn = fn; }
+        );
+      } catch (err) {
+        box.classList.add('hidden');
+        showToast(err.message, 'error');
+        return;
+      }
     }
+    showToast(list.length > 1 ? `${list.length} fichiers téléversés.` : 'Fichier téléversé.');
+    renderMedia(main, { q: '', page: 1, kind: kindFilter });
+  }
+
+  document.getElementById('mediaUploadInput').addEventListener('change', (e) => {
+    const files = e.target.files;
+    e.target.value = '';
+    if (files?.length) uploadMediaList(files);
   });
+
+  const dropZone = document.getElementById('mediaDropZone');
+  if (dropZone) {
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('is-dragover'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('is-dragover'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('is-dragover');
+      if (e.dataTransfer?.files?.length) uploadMediaList(e.dataTransfer.files);
+    });
+  }
+  const onMediaPaste = (e) => {
+    if (currentView !== 'media') return;
+    const files = Array.from(e.clipboardData?.files || []);
+    if (files.length) {
+      e.preventDefault();
+      uploadMediaList(files);
+    }
+  };
+  document.addEventListener('paste', onMediaPaste, { once: true });
 
   main.querySelectorAll('[data-copy]').forEach(btn => {
     btn.onclick = async () => {
