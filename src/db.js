@@ -124,6 +124,14 @@ function initDb() {
       FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS post_views_daily (
+      post_id TEXT NOT NULL,
+      day TEXT NOT NULL,
+      views INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (post_id, day),
+      FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE
+    );
+
     CREATE VIRTUAL TABLE IF NOT EXISTS posts_fts USING fts5(
       post_id UNINDEXED,
       title,
@@ -137,6 +145,7 @@ function initDb() {
     CREATE INDEX IF NOT EXISTS idx_tags_slug ON tags(slug);
     CREATE INDEX IF NOT EXISTS idx_redirects_from ON redirects(from_path);
     CREATE INDEX IF NOT EXISTS idx_revisions_post ON post_revisions(post_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_views_daily_day ON post_views_daily(day);
   `);
 
   // Safe migration: add accent_color to existing tags table if missing

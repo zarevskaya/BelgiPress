@@ -804,6 +804,11 @@ function trackPostView(req, postId) {
   }
   try {
     db.prepare('UPDATE posts SET views = COALESCE(views, 0) + 1 WHERE id = ?').run(postId);
+    const today = new Date().toISOString().slice(0, 10);
+    db.prepare(`
+      INSERT INTO post_views_daily (post_id, day, views) VALUES (?, ?, 1)
+      ON CONFLICT(post_id, day) DO UPDATE SET views = views + 1
+    `).run(postId, today);
   } catch {}
 }
 
@@ -1125,6 +1130,103 @@ app.get('/api/admin/stats', requireAuth, (req, res) => {
     counts: { publishedPosts, draftPosts, scheduledPosts, pages, tags, authors, media, totalViews },
     recentPosts,
     topPosts
+  });
+});
+
+// Reading statistics (privacy-first, cookie-free)
+app.get('/api/admin/stats', requireAuth, (req, res) => {
+  const rawDays = String(req.query.days || '30').toLowerCase();
+  const isAll = rawDays === 'all';
+  const days = isAll ? 90 : Math.max(7, Math.min(365, parseInt(rawDays, 10) || 30));
+
+  const today = new Date();
+  const fmtDay = (d) => d.toISOString().slice(0, 10);
+  const todayStr = fmtDay(today);
+  const startDate = new Date(today);
+  startDate.setUTCDate(startDate.getUTCDate() - (days - 1));
+  const startStr = fmtDay(startDate);
+
+  const totalViews = db.prepare("SELECT COALESCE(SUM(views), 0) as v FROM posts WHERE type = 'post'").get().v;
+  const publishedPosts = db.prepare("SELECT COUNT(*) as c FROM posts WHERE type = 'post' AND status = 'published'").get().c;
+  const postsWithViews = db.prepare("SELECT COUNT(*) as c FROM posts WHERE type = 'post' AND status = 'published' AND COALESCE(views, 0) > 0").get().c;
+  const todayViews = db.prepare('SELECT COALESCE(SUM(views), 0) as v FROM post_views_daily WHERE day = ?').get(todayStr).v;
+
+  // Build continuous daily series for chart
+  const dailyRows = db.prepare(`
+    SELECT day, SUM(views) as views
+    FROM post_views_daily
+    WHERE day >= ?
+    GROUP BY day
+    ORDER BY day ASC
+  `).all(startStr);
+  const dailyMap = new Map(dailyRows.map(r => [r.day, Number(r.views || 0)]));
+  const daily = [];
+  let periodViews = 0;
+  for (let i = 0; i < days; i++) {
+    const d = new Date(startDate);
+    d.setUTCDate(startDate.getUTCDate() + i);
+    const key = fmtDay(d);
+    const v = dailyMap.get(key) || 0;
+    periodViews += v;
+    daily.push({ day: key, views: v });
+  }
+
+  // Per-post stats (total + period)
+  const posts = db.prepare(`
+    SELECT p.id, p.title, p.slug, COALESCE(p.views, 0) as views, p.published_at, p.reading_time,
+           COALESCE(d.pviews, 0) as period_views
+    FROM posts p
+    LEFT JOIN (
+      SELECT post_id, SUM(views) as pviews
+      FROM post_views_daily
+      WHERE day >= ?
+      GROUP BY post_id
+    ) d ON d.post_id = p.id
+    WHERE p.type = 'post' AND p.status = 'published'
+    ORDER BY ${isAll ? 'COALESCE(p.views, 0) DESC, p.published_at DESC' : 'COALESCE(d.pviews, 0) DESC, COALESCE(p.views, 0) DESC'}
+  `).all(startStr);
+
+  // Top tags by cumulative views
+  const topTags = db.prepare(`
+    SELECT t.name, t.slug, t.accent_color,
+           COUNT(DISTINCT p.id) as posts,
+           COALESCE(SUM(p.views), 0) as views
+    FROM tags t
+    JOIN post_tags pt ON pt.tag_id = t.id
+    JOIN posts p ON p.id = pt.post_id AND p.type = 'post' AND p.status = 'published'
+    GROUP BY t.id
+    HAVING views > 0
+    ORDER BY views DESC
+    LIMIT 10
+  `).all();
+
+  // Top series by cumulative views
+  const topSeries = db.prepare(`
+    SELECT series_slug as slug,
+           COALESCE(NULLIF(MAX(series_title), ''), series_slug) as title,
+           COUNT(*) as posts,
+           COALESCE(SUM(views), 0) as views
+    FROM posts
+    WHERE type = 'post' AND status = 'published' AND series_slug IS NOT NULL AND series_slug != ''
+    GROUP BY series_slug
+    ORDER BY views DESC
+    LIMIT 10
+  `).all();
+
+  res.json({
+    days: isAll ? 'all' : days,
+    summary: {
+      totalViews,
+      periodViews: isAll ? totalViews : periodViews,
+      todayViews,
+      publishedPosts,
+      postsWithViews,
+      avgViews: publishedPosts ? Math.round((totalViews / publishedPosts) * 10) / 10 : 0
+    },
+    daily,
+    posts,
+    topTags,
+    topSeries
   });
 });
 

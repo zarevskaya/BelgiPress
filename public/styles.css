@@ -5388,6 +5388,42 @@ html[data-site-theme][data-hero-bg="matrix"] .site-hero {
 .gp-app-tile-btn:hover { border-color: var(--accent); color: var(--accent); }
 .gp-app-tile-del:hover { border-color: #ef4444; color: #ef4444; }
 
+/* Admin Reading Statistics */
+.stats-chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.stats-chart-svg {
+  width: 100%;
+  min-width: 480px;
+  height: auto;
+  display: block;
+  color: var(--text);
+}
+.stats-bar-group rect {
+  transition: fill-opacity 0.15s ease;
+}
+.stats-bar-group:hover rect {
+  fill-opacity: 1;
+}
+.stats-bar-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stats-mini-track {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-2, var(--surface-hover));
+  overflow: hidden;
+}
+.stats-mini-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
 /* ==================== ARTICLE READING SHEET (STYLE BELGINUX) ==================== */
 html[data-article-surface="sheet"] .article-layout {
   grid-template-columns: minmax(0, 840px) 260px;

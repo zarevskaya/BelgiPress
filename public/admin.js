@@ -350,6 +350,7 @@ function renderShell() {
           <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle onclick="window.GPTheme.toggle()"></button>
         </div>
         <button class="admin-nav-btn" data-nav="dashboard">Tableau de bord</button>
+        <button class="admin-nav-btn" data-nav="stats">Statistiques</button>
         <button class="admin-nav-btn" data-nav="posts">Articles</button>
         <button class="admin-nav-btn" data-nav="pages">Pages</button>
         <button class="admin-nav-btn" data-nav="tags">Tags</button>
@@ -509,6 +510,7 @@ async function navigate(view, param = null, { restoreScroll = false } = {}) {
 
   try {
     if (view === 'dashboard') await renderDashboard(main);
+    else if (view === 'stats') await renderStats(main);
     else if (view === 'posts') await renderPostsList(main, 'post');
     else if (view === 'pages') await renderPostsList(main, 'page');
     else if (view === 'editor') await renderEditor(main, param || {});
@@ -528,6 +530,252 @@ async function navigate(view, param = null, { restoreScroll = false } = {}) {
     window.scrollTo({ top: 0, behavior: 'instant' });
     adminScrollReady = true;
   }
+}
+
+// ==================== STATISTIQUES ====================
+
+async function renderStats(main) {
+  let activeDays = '30';
+  let searchQ = '';
+  let sortBy = 'total'; // 'period' | 'total' | 'date'
+  let data = null;
+
+  main.innerHTML = `
+    <div class="admin-topbar">
+      <div>
+        <h1>Statistiques de lecture</h1>
+        <p class="muted" style="margin:2px 0 0;font-size:13px;">Compteur interne respectueux de la vie privée (sans cookies ni stockage d'IP).</p>
+      </div>
+      <div class="gp-mode-switch" id="statsPeriodSwitch">
+        <button type="button" class="btn btn-sm btn-ghost" data-days="7">7 jours</button>
+        <button type="button" class="btn btn-sm btn-primary" data-days="30">30 jours</button>
+        <button type="button" class="btn btn-sm btn-ghost" data-days="90">90 jours</button>
+        <button type="button" class="btn btn-sm btn-ghost" data-days="all">Tout</button>
+      </div>
+    </div>
+    <div id="statsBody"><p class="muted">Chargement des statistiques...</p></div>
+  `;
+
+  function buildChartSvg(daily) {
+    if (!daily?.length) return '<p class="muted">Aucune donnée quotidienne pour le moment.</p>';
+    const w = 780, h = 190, padL = 36, padR = 14, padT = 16, padB = 28;
+    const innerW = w - padL - padR;
+    const innerH = h - padT - padB;
+    const maxV = Math.max(1, ...daily.map(d => d.views));
+    const step = innerW / daily.length;
+    const barW = Math.max(3, Math.min(26, step * 0.68));
+    const labelEvery = Math.max(1, Math.ceil(daily.length / 8));
+
+    const yTicks = [0, Math.ceil(maxV / 2), maxV];
+    const gridLines = yTicks.map(v => {
+      const y = padT + innerH - (v / maxV) * innerH;
+      return `
+        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}" stroke="currentColor" stroke-opacity="0.09" stroke-dasharray="3 3"/>
+        <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="currentColor" fill-opacity="0.45" font-size="10">${v}</text>
+      `;
+    }).join('');
+
+    const bars = daily.map((d, i) => {
+      const bh = d.views > 0 ? Math.max(3, (d.views / maxV) * innerH) : 1.5;
+      const x = padL + i * step + (step - barW) / 2;
+      const y = padT + innerH - bh;
+      const shortDate = d.day.slice(5).split('-').reverse().join('/');
+      const showLbl = i === 0 || i === daily.length - 1 || i % labelEvery === 0;
+      return `
+        <g class="stats-bar-group">
+          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="${Math.min(4, barW / 2).toFixed(1)}" fill="var(--accent)" fill-opacity="${d.views > 0 ? '0.82' : '0.16'}">
+            <title>${shortDate} (${d.day}) : ${d.views} lecture${d.views > 1 ? 's' : ''}</title>
+          </rect>
+          ${showLbl ? `<text x="${(x + barW / 2).toFixed(1)}" y="${h - 8}" text-anchor="middle" fill="currentColor" fill-opacity="0.5" font-size="10">${shortDate}</text>` : ''}
+        </g>
+      `;
+    }).join('');
+
+    return `
+      <div class="stats-chart-wrap">
+        <svg viewBox="0 0 ${w} ${h}" class="stats-chart-svg" role="img" aria-label="Lectures quotidiennes">
+          ${gridLines}
+          ${bars}
+        </svg>
+      </div>
+    `;
+  }
+
+  function renderPostsTable() {
+    const host = document.getElementById('statsPostsTable');
+    if (!host || !data) return;
+    const q = searchQ.trim().toLowerCase();
+    let list = (data.posts || []).filter(p => !q || p.title.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q));
+    list = [...list].sort((a, b) => {
+      if (sortBy === 'period') return (b.period_views - a.period_views) || (b.views - a.views);
+      if (sortBy === 'date') return String(b.published_at || '').localeCompare(String(a.published_at || ''));
+      return (b.views - a.views) || (b.period_views - a.period_views);
+    });
+    const maxVal = Math.max(1, ...list.map(p => sortBy === 'period' ? p.period_views : p.views));
+    const shown = list.slice(0, 100);
+    const periodLabel = activeDays === 'all' ? '90j' : `${activeDays}j`;
+
+    if (!shown.length) {
+      host.innerHTML = '<p class="muted" style="padding:12px 0;">Aucun article trouvé.</p>';
+      return;
+    }
+
+    host.innerHTML = `
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:40px;">#</th>
+              <th>Article</th>
+              <th style="width:110px;">Sur ${periodLabel}</th>
+              <th style="width:170px;">Total lectures</th>
+              <th style="width:120px;">Publié le</th>
+              <th style="width:130px;"></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${shown.map((p, i) => {
+              const val = sortBy === 'period' ? p.period_views : p.views;
+              const pct = Math.round((val / maxVal) * 100);
+              return `
+                <tr>
+                  <td class="muted" style="font-family:var(--mono);font-size:12px;">${i + 1}</td>
+                  <td>
+                    <strong>${esc(p.title)}</strong>
+                    <div class="muted" style="font-size:12px;">/${esc(p.slug)}/</div>
+                  </td>
+                  <td style="font-family:var(--mono);font-weight:600;color:${p.period_views > 0 ? 'var(--accent)' : 'var(--text-faint)'};">${p.period_views}</td>
+                  <td>
+                    <div class="stats-bar-cell">
+                      <span style="font-family:var(--mono);font-weight:700;min-width:34px;">${p.views}</span>
+                      <div class="stats-mini-track"><div class="stats-mini-fill" style="width:${pct}%;"></div></div>
+                    </div>
+                  </td>
+                  <td class="muted" style="font-size:12.5px;">${formatDate(p.published_at)}</td>
+                  <td style="text-align:right;white-space:nowrap;">
+                    <a href="/${esc(p.slug)}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Voir ↗</a>
+                    <button type="button" class="btn btn-sm" data-stats-edit="${esc(p.id)}">Éditer</button>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      ${list.length > 100 ? `<p class="muted" style="margin:10px 0 0;font-size:12.5px;">Affichage des 100 premiers sur ${list.length} articles (utilisez la recherche pour filtrer).</p>` : ''}
+    `;
+    host.querySelectorAll('[data-stats-edit]').forEach(btn => {
+      btn.addEventListener('click', () => navigate('editor', { id: btn.dataset.statsEdit }));
+    });
+  }
+
+  async function loadAndRender() {
+    const body = document.getElementById('statsBody');
+    if (!body) return;
+    data = await api(`/api/admin/stats?days=${encodeURIComponent(activeDays)}`);
+    const s = data.summary || {};
+    const periodLabel = activeDays === 'all' ? '90 derniers jours' : `${activeDays} derniers jours`;
+
+    body.innerHTML = `
+      <div class="stats-grid" style="margin-bottom:20px;">
+        <div class="stat-card">
+          <div class="stat-label">Lectures totales</div>
+          <div class="stat-value">${s.totalViews || 0}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Sur ${periodLabel}</div>
+          <div class="stat-value" style="color:var(--accent);">${s.periodViews || 0}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Aujourd'hui</div>
+          <div class="stat-value">${s.todayViews || 0}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Moyenne / article</div>
+          <div class="stat-value">${s.avgViews || 0}</div>
+          <div class="muted" style="font-size:12px;margin-top:4px;">${s.postsWithViews || 0} / ${s.publishedPosts || 0} articles lus</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
+          <h2 style="margin:0;font-size:17px;">Lectures par jour (${periodLabel})</h2>
+          <span class="muted" style="font-size:12.5px;">Survolez une barre pour le détail du jour</span>
+        </div>
+        ${buildChartSvg(data.daily)}
+      </div>
+
+      <div class="card" style="margin-bottom:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
+          <h2 style="margin:0;font-size:17px;">Classement des articles</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input type="search" id="statsSearchInput" class="input" style="width:230px;height:34px;" placeholder="Filtrer un article..." value="${esc(searchQ)}">
+            <select id="statsSortSelect" class="select" style="height:34px;width:auto;">
+              <option value="total" ${sortBy === 'total' ? 'selected' : ''}>Tri : Total des lectures</option>
+              <option value="period" ${sortBy === 'period' ? 'selected' : ''}>Tri : Lectures période</option>
+              <option value="date" ${sortBy === 'date' ? 'selected' : ''}>Tri : Plus récents</option>
+            </select>
+          </div>
+        </div>
+        <div id="statsPostsTable"></div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="card">
+          <h2 style="margin:0 0 12px;font-size:16px;">Top Tags les plus lus</h2>
+          ${(data.topTags || []).length ? `
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              ${data.topTags.map(t => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                  <span><strong>${esc(t.name)}</strong> <span class="muted" style="font-size:12px;">(${t.posts} art.)</span></span>
+                  <span style="font-family:var(--mono);font-weight:700;">${t.views}</span>
+                </div>
+              `).join('')}
+            </div>
+          ` : '<p class="muted" style="margin:0;font-size:13.5px;">Aucune lecture enregistrée par tag pour le moment.</p>'}
+        </div>
+
+        <div class="card">
+          <h2 style="margin:0 0 12px;font-size:16px;">Top Séries / Guides</h2>
+          ${(data.topSeries || []).length ? `
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              ${data.topSeries.map(ser => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                  <a href="/series/${esc(ser.slug)}/" target="_blank" rel="noopener" style="text-decoration:none;color:var(--text);">
+                    <strong>${esc(ser.title)}</strong> <span class="muted" style="font-size:12px;">(${ser.posts} parties)</span>
+                  </a>
+                  <span style="font-family:var(--mono);font-weight:700;">${ser.views}</span>
+                </div>
+              `).join('')}
+            </div>
+          ` : '<p class="muted" style="margin:0;font-size:13.5px;">Aucune série configurée.</p>'}
+        </div>
+      </div>
+    `;
+
+    document.getElementById('statsSearchInput')?.addEventListener('input', (e) => {
+      searchQ = e.target.value;
+      renderPostsTable();
+    });
+    document.getElementById('statsSortSelect')?.addEventListener('change', (e) => {
+      sortBy = e.target.value;
+      renderPostsTable();
+    });
+    renderPostsTable();
+  }
+
+  document.getElementById('statsPeriodSwitch').querySelectorAll('[data-days]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeDays = btn.dataset.days;
+      document.getElementById('statsPeriodSwitch').querySelectorAll('[data-days]').forEach(b => {
+        b.classList.toggle('btn-primary', b === btn);
+        b.classList.toggle('btn-ghost', b !== btn);
+      });
+      loadAndRender();
+    });
+  });
+
+  await loadAndRender();
 }
 
 // ==================== DASHBOARD ====================
