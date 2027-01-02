@@ -63,7 +63,7 @@ function renderMediaThumb(m, interactive = false) {
     `;
   }
   if (kind === 'file') {
-    const ext = (String(m.filename || m.path || '').split('.').pop() || 'FILE').toUpperCase().slice(0, 6);
+    const ext = (String(m.filename || m.path || '').split('.').pop() || 'FICHIER').toUpperCase().slice(0, 7);
     return `
       <div class="media-thumb-wrap is-file">
         <span class="media-file-icon" aria-hidden="true">📄</span>

@@ -152,11 +152,11 @@
     { id: 'code', group: 'Contenu principal', label: 'Bloc de code', hint: '/code', keywords: 'code yaml yml bash docker snippet pre', icon: createSvg('<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>') },
     { id: 'table', group: 'Contenu principal', label: 'Tableau', hint: '/tableau', keywords: 'table tableau grille colonnes lignes', icon: createSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="12" y1="3" x2="12" y2="21"/>') },
     { id: 'bookmark', group: 'Contenu principal', label: 'Lien', hint: '/lien', keywords: 'lien bookmark github repo carte link url', icon: createSvg('<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>') },
-    { id: 'divider', group: 'Contenu principal', label: 'Séparateur', hint: '/divider', keywords: 'divider hr ligne separateur', icon: createSvg('<line x1="3" y1="12" x2="21" y2="12"/>') },
-    { id: 'callout', group: 'Contenu principal', label: 'Encadré (Callout)', hint: '/callout', keywords: 'callout info note astuce warning encadre', icon: createSvg('<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>') },
-    { id: 'toggle', group: 'Contenu principal', label: 'Accordéon (Toggle)', hint: '/toggle', keywords: 'toggle details accordeon depliable', icon: createSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m9 10 3 3 3-3"/>') },
-    { id: 'button', group: 'Contenu principal', label: 'Bouton', hint: '/button', keywords: 'button bouton cta lien', icon: createSvg('<rect x="2" y="7" width="20" height="10" rx="3"/><line x1="8" y1="12" x2="16" y2="12"/>') },
-    { id: 'gallery', group: 'Contenu principal', label: 'Galerie d\'images', hint: '/gallery', keywords: 'gallery galerie images photos', icon: createSvg('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>') },
+    { id: 'divider', group: 'Contenu principal', label: 'Séparateur', hint: '/separateur', keywords: 'separateur divider hr ligne', icon: createSvg('<line x1="3" y1="12" x2="21" y2="12"/>') },
+    { id: 'callout', group: 'Contenu principal', label: 'Encadré', hint: '/encadre', keywords: 'encadre callout info note astuce warning alerte', icon: createSvg('<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>') },
+    { id: 'toggle', group: 'Contenu principal', label: 'Accordéon', hint: '/accordeon', keywords: 'accordeon toggle details depliable', icon: createSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m9 10 3 3 3-3"/>') },
+    { id: 'button', group: 'Contenu principal', label: 'Bouton', hint: '/bouton', keywords: 'bouton button cta lien', icon: createSvg('<rect x="2" y="7" width="20" height="10" rx="3"/><line x1="8" y1="12" x2="16" y2="12"/>') },
+    { id: 'gallery', group: 'Contenu principal', label: 'Galerie d\'images', hint: '/galerie', keywords: 'galerie gallery images photos', icon: createSvg('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>') },
     { id: 'html', group: 'Contenu principal', label: 'HTML brut', hint: '/html', keywords: 'html raw embed custom', icon: createSvg('<path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/>') },
     { id: 'youtube', group: 'Intégrations', label: 'YouTube', hint: '/youtube', keywords: 'youtube video embed', icon: createSvg('<polygon points="6 4 20 12 6 20 6 4"/>') },
     { id: 'vimeo', group: 'Intégrations', label: 'Vimeo', hint: '/vimeo', keywords: 'vimeo video embed', icon: createSvg('<polygon points="6 4 20 12 6 20 6 4"/>') },
@@ -179,7 +179,7 @@
       const m = clean.match(/\.([a-z0-9]{1,8})$/);
       ext = m ? m[1] : '';
     }
-    const label = (ext || 'file').toUpperCase();
+    const label = (ext || 'fichier').toUpperCase();
     if (ext === 'pdf') {
       return {
         ext: label, kind: 'pdf',
@@ -589,7 +589,7 @@
         const modes = [
           { cls: '', label: 'Mosaïque', title: 'Mosaïque proportionnelle (style Ghost)' },
           { cls: 'gp-gallery-grid', label: 'Grille', title: 'Grille uniforme moderne' },
-          { cls: 'gp-gallery-strip', label: 'Strip', title: 'Carrousel horizontal' }
+          { cls: 'gp-gallery-strip', label: 'Carrousel', title: 'Carrousel horizontal' }
         ];
         const curMode = el.classList.contains('gp-gallery-grid') ? 'gp-gallery-grid' : (el.classList.contains('gp-gallery-strip') ? 'gp-gallery-strip' : '');
         modes.forEach(m => {
@@ -1420,7 +1420,7 @@
       }
 
       if (id === 'bookmark') {
-        this._openModal('Insérer un Bookmark / Dépôt GitHub', `
+        this._openModal('Insérer un lien', `
           <div class="form-group">
             <label>URL de la page ou du dépôt GitHub</label>
             <input type="url" class="input" id="gpModalUrl" placeholder="https://github.com/owner/repo" required>
@@ -1835,7 +1835,7 @@
       if (!link) return;
       const url = link.getAttribute('href') || '';
       const dl = link.getAttribute('download') || '';
-      const meta = getFileFormatMeta(dl || url);
+      const meta = getFileFormatMeta(url || dl);
       let iconWrap = link.querySelector('.kg-file-card-icon');
       const thumbImg = link.querySelector('.kg-file-card-thumb');
       if (!thumbImg) {
@@ -1853,7 +1853,7 @@
       card.className = 'kg-card kg-file-card';
       card.contentEditable = 'false';
       const dlName = (title || url.split('/').pop() || 'fichier').replace(/[^a-zA-Z0-9._ -]/g, '_');
-      const meta = getFileFormatMeta(dlName || url);
+      const meta = getFileFormatMeta(url || dlName);
       const visualHtml = thumbUrl
         ? `<div class="kg-file-card-icon has-thumb"><img src="${escHtml(thumbUrl)}" alt="" class="kg-file-card-thumb"></div>`
         : `<div class="kg-file-card-icon kg-file-type-${meta.kind}"></div>`;
@@ -2322,7 +2322,7 @@
       let selectedTheme = curTheme;
       let selectedIcon = curIcon;
 
-      this._openModal(existingEl ? 'Configurer l\'encadré (Callout)' : 'Insérer un encadré (Callout)', `
+      this._openModal(existingEl ? 'Configurer l\'encadré' : 'Insérer un encadré', `
         <div class="form-group">
           <label>Couleur / Style</label>
           <div class="gp-callout-swatches" id="gpCoThemes">

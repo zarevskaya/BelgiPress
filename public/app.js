@@ -1629,7 +1629,7 @@ function getPublicFileFormatMeta(urlOrName) {
     const m = clean.match(/\.([a-z0-9]{1,8})$/);
     ext = m ? m[1] : '';
   }
-  const label = (ext || 'file').toUpperCase();
+  const label = (ext || 'fichier').toUpperCase();
   if (ext === 'pdf') {
     return { ext: label, kind: 'pdf', svg: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15h1.5a1.5 1.5 0 0 0 0-3H9v5"/></svg>' };
   }
@@ -1658,7 +1658,7 @@ function enhanceFileCards(container) {
     if (!link) return;
     const url = link.getAttribute('href') || '';
     const dl = link.getAttribute('download') || '';
-    const meta = getPublicFileFormatMeta(dl || url);
+    const meta = getPublicFileFormatMeta(url || dl);
     const thumbImg = link.querySelector('.kg-file-card-thumb');
     if (!thumbImg) {
       let iconWrap = link.querySelector('.kg-file-card-icon');
