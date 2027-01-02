@@ -74,6 +74,40 @@ function renderMediaThumb(m, interactive = false) {
   return `<img src="${esc(m.path)}" alt="${label}" loading="lazy">`;
 }
 
+function uploadMediaWithProgress(file, onProgress, onAbortRef) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const fd = new FormData();
+    fd.append('file', file);
+    xhr.open('POST', '/api/admin/media/upload', true);
+    xhr.withCredentials = true;
+    if (typeof onAbortRef === 'function') {
+      onAbortRef(() => xhr.abort());
+    }
+    xhr.upload.addEventListener('progress', (e) => {
+      if (typeof onProgress === 'function' && e.lengthComputable) {
+        onProgress({
+          loaded: e.loaded,
+          total: e.total,
+          percent: Math.min(100, Math.round((e.loaded / e.total) * 100))
+        });
+      }
+    });
+    xhr.addEventListener('load', () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
+      if (xhr.status >= 200 && xhr.status < 300 && data.url) {
+        resolve(data.url);
+      } else {
+        reject(new Error(data.error || `Erreur serveur (${xhr.status})`));
+      }
+    });
+    xhr.addEventListener('error', () => reject(new Error('Erreur réseau lors du téléversement.')));
+    xhr.addEventListener('abort', () => reject(new Error('Téléversement annulé.')));
+    xhr.send(fd);
+  });
+}
+
 function openVideoPreviewModal(url, title) {
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
@@ -998,40 +1032,6 @@ async function renderEditor(main, opts = {}) {
     return res.url;
   }
 
-  function uploadMediaWithProgress(file, onProgress, onAbortRef) {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      const fd = new FormData();
-      fd.append('file', file);
-      xhr.open('POST', '/api/admin/media/upload', true);
-      xhr.withCredentials = true;
-      if (typeof onAbortRef === 'function') {
-        onAbortRef(() => xhr.abort());
-      }
-      xhr.upload.addEventListener('progress', (e) => {
-        if (typeof onProgress === 'function' && e.lengthComputable) {
-          onProgress({
-            loaded: e.loaded,
-            total: e.total,
-            percent: Math.min(100, Math.round((e.loaded / e.total) * 100))
-          });
-        }
-      });
-      xhr.addEventListener('load', () => {
-        let data = {};
-        try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
-        if (xhr.status >= 200 && xhr.status < 300 && data.url) {
-          resolve(data.url);
-        } else {
-          reject(new Error(data.error || `Erreur serveur (${xhr.status})`));
-        }
-      });
-      xhr.addEventListener('error', () => reject(new Error('Erreur réseau lors du téléversement.')));
-      xhr.addEventListener('abort', () => reject(new Error('Téléversement annulé.')));
-      xhr.send(fd);
-    });
-  }
-
   function updateCoverPreview(url) {
     document.getElementById('edFeatureImg').value = url || '';
     const zone = document.getElementById('edCoverZone');
@@ -1557,10 +1557,12 @@ async function renderAuthors(main) {
 
 // ==================== MEDIA ====================
 
-async function renderMedia(main, state = { q: '', page: 1 }) {
+async function renderMedia(main, state = { q: '', page: 1, kind: 'all' }) {
+  const kindFilter = state.kind || 'all';
   const res = await api(`/api/admin/media?limit=48&page=${state.page}&q=${encodeURIComponent(state.q || '')}`);
-  const media = res.media || [];
-  const pag = res.pagination || { page: 1, pages: 1, total: media.length };
+  const allMedia = res.media || [];
+  const media = kindFilter === 'all' ? allMedia : allMedia.filter(m => getMediaKind(m) === kindFilter);
+  const pag = res.pagination || { page: 1, pages: 1, total: allMedia.length };
 
   main.innerHTML = `
     <div class="admin-topbar">
@@ -1569,12 +1571,24 @@ async function renderMedia(main, state = { q: '', page: 1 }) {
         <input type="search" id="mediaSearchInput" class="input" style="width:220px;" placeholder="Rechercher un média..." value="${esc(state.q || '')}">
         <button type="button" class="btn" id="scanOrphansBtn">Nettoyer les orphelins</button>
         <label class="btn btn-primary" style="cursor:pointer;">
-          + Téléverser
-          <input type="file" id="mediaUploadInput" accept="image/*,video/mp4,video/webm,.pdf,.zip,.yml,.yaml,.txt" class="hidden">
+          + Téléverser (image, vidéo, fichier)
+          <input type="file" id="mediaUploadInput" accept="image/*,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v,.pdf,.zip,.tar,.gz,.tgz,.yml,.yaml,.txt,.json,.sh,.md,.csv" class="hidden">
         </label>
       </div>
     </div>
 
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
+      ${[
+        ['all', 'Tous'],
+        ['image', 'Images'],
+        ['video', 'Vidéos'],
+        ['file', 'Fichiers']
+      ].map(([k, label]) => `
+        <button type="button" class="btn btn-sm ${kindFilter === k ? 'btn-primary' : ''}" data-media-kind="${k}">${label}</button>
+      `).join('')}
+    </div>
+
+    <div id="mediaUploadProgress" class="gp-upload-progress-card hidden" style="margin-top:0;margin-bottom:18px;"></div>
     <div id="orphanPanel" class="card hidden" style="margin-bottom:18px;"></div>
 
     <div class="card">
@@ -1670,19 +1684,51 @@ async function renderMedia(main, state = { q: '', page: 1 }) {
       panel.innerHTML = `<p style="color:var(--danger);margin:0;">${esc(err.message)}</p>`;
     }
   });
-  document.getElementById('mediaPrevBtn')?.addEventListener('click', () => renderMedia(main, { q: state.q, page: Math.max(1, pag.page - 1) }));
-  document.getElementById('mediaNextBtn')?.addEventListener('click', () => renderMedia(main, { q: state.q, page: Math.min(pag.pages, pag.page + 1) }));
+  main.querySelectorAll('[data-media-kind]').forEach(btn => {
+    btn.onclick = () => renderMedia(main, { q: state.q || '', page: state.page || 1, kind: btn.dataset.mediaKind });
+  });
+
+  document.getElementById('mediaPrevBtn')?.addEventListener('click', () => renderMedia(main, { q: state.q, page: Math.max(1, pag.page - 1), kind: kindFilter }));
+  document.getElementById('mediaNextBtn')?.addEventListener('click', () => renderMedia(main, { q: state.q, page: Math.min(pag.pages, pag.page + 1), kind: kindFilter }));
 
   document.getElementById('mediaUploadInput').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const fd = new FormData();
-    fd.append('file', file);
+    const box = document.getElementById('mediaUploadProgress');
+    const totalMb = (file.size / (1024 * 1024)).toFixed(1);
+    box.classList.remove('hidden');
+    box.innerHTML = `
+      <div class="gp-upload-head">
+        <strong class="gp-upload-name">Téléversement : ${esc(file.name)}</strong>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="gp-upload-stat" id="mUpStat">0% · 0.0 / ${totalMb} Mo</span>
+          <button type="button" class="btn btn-sm" id="mUpCancel">Annuler</button>
+        </div>
+      </div>
+      <div class="gp-upload-bar-track"><div class="gp-upload-bar-fill" id="mUpFill" style="width:0%;"></div></div>
+    `;
+    let abortFn = null;
+    document.getElementById('mUpCancel').onclick = () => { if (abortFn) abortFn(); };
+    const statEl = document.getElementById('mUpStat');
+    const fillEl = document.getElementById('mUpFill');
     try {
-      await api('/api/admin/media/upload', { method: 'POST', body: fd });
+      await uploadMediaWithProgress(
+        file,
+        ({ loaded, total, percent }) => {
+          const loadedMb = (loaded / (1024 * 1024)).toFixed(1);
+          const tMb = (total / (1024 * 1024)).toFixed(1);
+          fillEl.style.width = `${percent}%`;
+          statEl.textContent = percent >= 100
+            ? `Traitement serveur… (${tMb} Mo)`
+            : `${percent}% · ${loadedMb} / ${tMb} Mo`;
+        },
+        (fn) => { abortFn = fn; }
+      );
       showToast('Fichier téléversé.');
-      renderMedia(main, { q: '', page: 1 });
+      renderMedia(main, { q: '', page: 1, kind: kindFilter });
     } catch (err) {
+      box.classList.add('hidden');
       showToast(err.message, 'error');
     }
   });
