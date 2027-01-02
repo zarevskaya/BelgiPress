@@ -1939,6 +1939,87 @@ app.get('/api/admin/export/ghost', requireAuth, (req, res) => {
   res.send(JSON.stringify(payload, null, 2));
 });
 
+// Batch Cover Pack Import (.zip with covers.json + image files)
+app.post('/api/admin/import/covers', requireAuth, importUpload.single('coversZip'), (req, res) => {
+  const file = req.file;
+  if (!file) return res.status(400).json({ error: 'Veuillez sélectionner une archive .zip de couvertures.' });
+  try {
+    const zip = new AdmZip(file.path);
+    const entries = zip.getEntries();
+    const manifestEntry = entries.find(e => !e.isDirectory && path.basename(e.entryName).toLowerCase() === 'covers.json');
+    if (!manifestEntry) {
+      return res.status(400).json({ error: 'Archive invalide : fichier covers.json introuvable dans le .zip.' });
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(manifestEntry.getData().toString('utf8'));
+    } catch {
+      return res.status(400).json({ error: 'Fichier covers.json mal formé.' });
+    }
+    const mapping = (parsed && typeof parsed.covers === 'object' && !Array.isArray(parsed.covers)) ? parsed.covers : parsed;
+    if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) {
+      return res.status(400).json({ error: 'Format covers.json invalide (attendu : { "slug": "image.webp" }).' });
+    }
+
+    const ALLOWED_IMG_EXT = new Set(['.webp', '.png', '.jpg', '.jpeg', '.gif', '.avif']);
+    const now = new Date();
+    const ym = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const destDir = path.join(UPLOADS_DIR, 'content', 'images', ym);
+    fs.mkdirSync(destDir, { recursive: true });
+
+    const entryByBase = new Map();
+    for (const e of entries) {
+      if (!e.isDirectory) entryByBase.set(path.basename(e.entryName), e);
+    }
+
+    const updateStmt = db.prepare("UPDATE posts SET feature_image = ?, updated_at = datetime('now') WHERE slug = ?");
+    const existsStmt = db.prepare('SELECT id FROM posts WHERE slug = ?');
+
+    let updated = 0;
+    let uploadedFiles = 0;
+    const missingSlugs = [];
+    const skippedFiles = [];
+    const savedMap = new Map();
+
+    const tx = db.transaction(() => {
+      for (const [rawSlug, rawFile] of Object.entries(mapping)) {
+        const slug = String(rawSlug || '').trim();
+        const base = path.basename(String(rawFile || '').trim());
+        const ext = path.extname(base).toLowerCase();
+        if (!slug || !base || !ALLOWED_IMG_EXT.has(ext)) {
+          skippedFiles.push(rawFile || rawSlug);
+          continue;
+        }
+        const entry = entryByBase.get(base);
+        if (!entry) {
+          skippedFiles.push(base);
+          continue;
+        }
+        const safeName = base.replace(/[^a-zA-Z0-9._-]+/g, '-');
+        if (!savedMap.has(safeName)) {
+          fs.writeFileSync(path.join(destDir, safeName), entry.getData());
+          savedMap.set(safeName, `/content/images/${ym}/${safeName}`);
+          uploadedFiles++;
+        }
+        const postRow = existsStmt.get(slug);
+        if (!postRow) {
+          missingSlugs.push(slug);
+          continue;
+        }
+        updateStmt.run(savedMap.get(safeName), slug);
+        updated++;
+      }
+    });
+    tx();
+
+    res.json({ ok: true, updated, uploadedFiles, missingSlugs, skippedFiles });
+  } catch (err) {
+    res.status(500).json({ error: 'Erreur lors de l\'import des couvertures : ' + (err.message || 'erreur interne') });
+  } finally {
+    try { if (file?.path && fs.existsSync(file.path)) fs.unlinkSync(file.path); } catch {}
+  }
+});
+
 // Full Backup (SQLite DB + uploads/ as ZIP)
 app.get('/api/admin/backup/full', requireAuth, async (req, res) => {
   const dateStr = new Date().toISOString().slice(0, 10);

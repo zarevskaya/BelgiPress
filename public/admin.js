@@ -2024,6 +2024,23 @@ async function renderImportGhost(main) {
       </p>
     </div>
 
+    <div class="card form-grid" style="max-width:780px;margin-bottom:18px;">
+      <div>
+        <h2 style="margin:0 0 6px;font-size:17px;">Importer un pack de couvertures (.zip)</h2>
+        <p class="muted" style="margin:0;font-size:14px;">
+          Met à jour en lot les images de couverture de vos articles sans toucher au contenu, aux dates ni aux tags. L'archive doit contenir les images (<code>.webp</code>, <code>.png</code>, <code>.jpg</code>) et un fichier <code>covers.json</code> (<code>{ "slug": "image.webp" }</code>).
+        </p>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+        <label class="btn btn-primary gp-file-trigger" id="coversZipBtn" style="position:relative;overflow:hidden;">
+          <span>Choisir un pack .zip…</span>
+          <input type="file" id="coversZipInput" accept=".zip,application/zip" class="gp-file-overlay-input">
+        </label>
+        <span class="muted" id="coversZipStatus" style="font-size:13.5px;"></span>
+      </div>
+      <div id="coversImportResult" class="hidden" style="padding:14px;border-radius:var(--radius-sm);background:var(--success-soft);border:1px solid var(--border);font-size:13.5px;"></div>
+    </div>
+
     <div class="card form-grid" style="max-width:780px;">
       <div>
         <h2 style="margin:0 0 6px;font-size:18px;">Importer une base de données Ghost</h2>
@@ -2103,6 +2120,38 @@ async function renderImportGhost(main) {
 
   bindDropzone('jsonDrop', 'jsonFileInput', 'jsonFileName');
   bindDropzone('zipDrop', 'zipFileInput', 'zipFileName');
+
+  const coversZipInput = document.getElementById('coversZipInput');
+  const coversZipStatus = document.getElementById('coversZipStatus');
+  const coversImportResult = document.getElementById('coversImportResult');
+  if (coversZipInput) {
+    coversZipInput.addEventListener('change', async () => {
+      const file = coversZipInput.files?.[0];
+      if (!file) return;
+      coversZipStatus.textContent = `Import de ${file.name} en cours…`;
+      coversImportResult.classList.add('hidden');
+      try {
+        const fd = new FormData();
+        fd.append('coversZip', file);
+        const r = await fetch('/api/admin/import/covers', { method: 'POST', body: fd });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || 'Échec de l\'import');
+        coversZipStatus.textContent = '';
+        coversImportResult.classList.remove('hidden');
+        coversImportResult.innerHTML = `
+          <strong>Pack importé avec succès !</strong><br>
+          ${d.updated} article(s) mis à jour · ${d.uploadedFiles} image(s) ajoutée(s).
+          ${d.missingSlugs?.length ? `<div class="muted" style="margin-top:6px;">Slugs non trouvés (${d.missingSlugs.length}) : ${esc(d.missingSlugs.join(', '))}</div>` : ''}
+        `;
+        showToast(`${d.updated} couverture(s) mise(s) à jour`, 'success');
+      } catch (err) {
+        coversZipStatus.textContent = '';
+        showToast(err.message || 'Erreur lors de l\'import', 'error');
+      } finally {
+        coversZipInput.value = '';
+      }
+    });
+  }
 
   document.getElementById('ghostImportForm').addEventListener('submit', async (e) => {
     e.preventDefault();
