@@ -182,6 +182,7 @@
       this.uploadFile = options.uploadFile || options.uploadImage;
       this.pickMedia = options.pickMedia || null;
       this.fetchBookmark = options.fetchBookmark;
+      this.onEditAppTile = options.onEditAppTile || null;
       this.onChange = options.onChange || (() => {});
       this.onToast = options.onToast || (() => {});
 
@@ -435,6 +436,7 @@
       clone.querySelectorAll('.gp-card-del, .gp-card-tools, .gp-upload-progress-card, .gp-gal-img-del').forEach(el => el.remove());
       clone.querySelectorAll('[contenteditable]').forEach(el => el.removeAttribute('contenteditable'));
       clone.querySelectorAll('.gp-editable-card').forEach(el => el.classList.remove('gp-editable-card'));
+      clone.querySelectorAll('.gp-app-grid').forEach(el => el.classList.remove('gp-app-grid'));
 
       // Remove leading & trailing empty <p><br></p>
       while (clone.firstElementChild && clone.firstElementChild.tagName === 'P' && (clone.firstElementChild.innerHTML.trim() === '' || clone.firstElementChild.innerHTML.trim() === '<br>')) {
@@ -453,8 +455,65 @@
       return text ? text.split(' ').length : 0;
     }
 
+    // Hydrate app directory grids with compact tiles and edit/delete overlays
+    hydrateAppGrids() {
+      const grids = Array.from(this.canvas.querySelectorAll('div.kg-width-wide, div[style*="grid-template-columns"]'))
+        .filter(div => {
+          const figs = div.querySelectorAll(':scope > figure.kg-image-card');
+          if (!figs.length) return false;
+          const linked = Array.from(figs).filter(f => f.querySelector('a[href] img'));
+          return linked.length >= Math.max(1, Math.floor(figs.length * 0.7));
+        });
+      grids.forEach(grid => {
+        grid.classList.add('gp-app-grid');
+        grid.querySelectorAll(':scope > figure.kg-image-card').forEach(fig => {
+          fig.contentEditable = 'false';
+          const link = fig.querySelector('a[href]');
+          if (link && !link.dataset.gpBound) {
+            link.dataset.gpBound = '1';
+            link.addEventListener('click', (e) => {
+              e.preventDefault();
+              if (this.onEditAppTile) this.onEditAppTile(fig);
+            });
+          }
+          if (fig.querySelector(':scope > .gp-app-tile-actions')) return;
+          fig.querySelectorAll(':scope > .gp-card-tools').forEach(n => n.remove());
+          const actions = document.createElement('div');
+          actions.className = 'gp-card-tools gp-app-tile-actions';
+          actions.contentEditable = 'false';
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'gp-app-tile-btn';
+          editBtn.title = 'Modifier cette application';
+          editBtn.textContent = '✎';
+          editBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (this.onEditAppTile) this.onEditAppTile(fig);
+          });
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'gp-app-tile-btn gp-app-tile-del';
+          delBtn.title = 'Retirer cette application';
+          delBtn.textContent = '✕';
+          delBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            fig.remove();
+            this.onChange();
+          });
+          actions.appendChild(editBtn);
+          actions.appendChild(delBtn);
+          fig.appendChild(actions);
+        });
+      });
+      return grids.length > 0;
+    }
+
     // Hydrate existing <pre> and cards into editable Ghost-like cards
     _hydrateCards() {
+      this.hydrateAppGrids();
+
       this.canvas.querySelectorAll('pre').forEach(pre => {
         if (pre.closest('.gp-code-card')) return;
         const code = pre.querySelector('code');
@@ -466,6 +525,7 @@
       });
 
       this.canvas.querySelectorAll('figure.kg-card, div.kg-callout-card, details.kg-toggle-card, div.kg-button-card, div.kg-html-card, div.kg-file-card').forEach(el => {
+        if (el.closest('.gp-app-grid')) return;
         if (el.classList.contains('kg-html-card') || el.classList.contains('kg-file-card') || el.classList.contains('kg-video-card') || el.classList.contains('kg-gallery-card')) {
           el.contentEditable = 'false';
         }

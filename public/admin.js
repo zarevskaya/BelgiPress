@@ -886,6 +886,7 @@ async function renderEditor(main, opts = {}) {
           <button type="button" class="btn btn-sm btn-primary" data-ed-mode="visual">Visuel</button>
           <button type="button" class="btn btn-sm btn-ghost" data-ed-mode="html">HTML</button>
         </div>
+        <button type="button" class="btn btn-sm hidden" id="addAppTileBtn" title="Ajouter une application au catalogue">+ Application</button>
         <button type="button" class="btn btn-sm" id="previewPostBtn" title="Voir l'article tel qu'il sera publié">Prévisualiser ↗</button>
         <button type="button" class="btn btn-sm" id="toggleDrawerBtn" title="Paramètres de l'article">Paramètres</button>
         <button type="button" class="btn btn-sm" id="saveDraftBtn">Enregistrer</button>
@@ -1189,11 +1190,251 @@ async function renderEditor(main, opts = {}) {
     uploadFile: uploadMediaWithProgress,
     pickMedia: openMediaPicker,
     fetchBookmark: async (url) => api('/api/admin/bookmark-meta', { method: 'POST', body: JSON.stringify({ url }) }),
+    onEditAppTile: (fig) => openAppTileModal(fig),
     onChange: updateStats,
     onToast: showToast
   });
   updateStats();
   editorMounted = true;
+
+  // App Directory assistant (+ Application button & modal)
+  const addAppTileBtn = document.getElementById('addAppTileBtn');
+  const isAppDirPage = Boolean(activeEditor.canvas.querySelector('.gp-app-grid') || post.slug === 'applications');
+  if (addAppTileBtn && isAppDirPage) {
+    addAppTileBtn.classList.remove('hidden');
+    addAppTileBtn.addEventListener('click', () => openAppTileModal(null));
+  }
+
+  let cachedArticlesForApps = null;
+  async function openAppTileModal(existingFig = null) {
+    if (viewMode !== 'visual') {
+      showToast('Passez en mode Visuel pour gérer les tuiles d\'applications.', 'error');
+      return;
+    }
+    const canvas = activeEditor.canvas;
+    const h2List = Array.from(canvas.querySelectorAll('h2')).map(h => h.textContent.trim()).filter(Boolean);
+    const curGrid = existingFig ? existingFig.closest('.gp-app-grid') : null;
+    const curHeading = curGrid?.previousElementSibling?.tagName === 'H2' ? curGrid.previousElementSibling.textContent.trim() : (h2List[0] || '');
+    const curName = existingFig ? (existingFig.querySelector('figcaption')?.textContent || existingFig.querySelector('img')?.alt || '').trim() : '';
+    const curHref = existingFig ? (existingFig.querySelector('a')?.getAttribute('href') || '') : '';
+    const curIcon = existingFig ? (existingFig.querySelector('img')?.getAttribute('src') || '') : '';
+
+    if (!cachedArticlesForApps) {
+      try {
+        const res = await api('/api/admin/posts?type=post&limit=600');
+        cachedArticlesForApps = (res.posts || []).filter(p => p.status === 'published');
+      } catch {
+        cachedArticlesForApps = [];
+      }
+    }
+
+    const overlay = document.createElement('div');
+    overlay.className = 'gp-modal-backdrop';
+    overlay.innerHTML = `
+      <div class="gp-modal" style="max-width:540px;">
+        <div class="gp-modal-header">
+          <h3>${existingFig ? 'Modifier l\'application' : 'Ajouter une application au catalogue'}</h3>
+          <button type="button" class="btn btn-ghost btn-sm" id="appModalClose">✕</button>
+        </div>
+        <div class="gp-modal-body form-grid" style="gap:14px;">
+          ${!existingFig ? `
+          <div class="form-group">
+            <label>Pré-remplir depuis un article publié (optionnel)</label>
+            <select id="appArticlePick" class="select">
+              <option value="">— Choisir un article pour remplir nom & lien —</option>
+              ${cachedArticlesForApps.map(p => `<option value="/${esc(p.slug)}/" data-title="${esc(p.title)}">${esc(p.title)}</option>`).join('')}
+            </select>
+          </div>` : ''}
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="appTileName">Nom de l'application</label>
+              <input type="text" id="appTileName" class="input" value="${esc(curName)}" placeholder="ex. Dockage">
+            </div>
+            <div class="form-group">
+              <label for="appTileHref">Lien vers l'article</label>
+              <input type="text" id="appTileHref" class="input" value="${esc(curHref)}" placeholder="/installer-dockage-avec-docker/">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="appTileCat">Catégorie</label>
+            <select id="appTileCat" class="select">
+              ${h2List.map(c => `<option value="${esc(c)}" ${c === curHeading ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+              <option value="__new__">+ Créer une nouvelle catégorie…</option>
+            </select>
+            <input type="text" id="appTileNewCat" class="input hidden" style="margin-top:8px;" placeholder="Nom de la nouvelle catégorie">
+          </div>
+          <div class="form-group">
+            <label>Icône de l'application</label>
+            <div style="display:flex;gap:14px;align-items:center;">
+              <div class="app-dir-icon" style="width:64px;height:64px;" id="appTilePreviewWrap">
+                ${curIcon ? `<img src="${esc(curIcon)}" alt="" style="width:100%;height:100%;object-fit:contain;">` : '<span class="muted" style="font-size:11px;">Icône</span>'}
+              </div>
+              <div style="flex:1;display:flex;flex-direction:column;gap:8px;">
+                <div style="display:flex;gap:6px;">
+                  <input type="url" id="appTileGithub" class="input" placeholder="URL GitHub (optionnel, ex. https://github.com/…)" style="flex:1;">
+                  <button type="button" class="btn btn-sm" id="appFetchIconBtn">🔍 Chercher</button>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <label class="btn btn-sm gp-file-trigger" style="position:relative;overflow:hidden;">
+                    <span>Téléverser…</span>
+                    <input type="file" id="appUploadIconInput" accept="image/*" class="gp-file-overlay-input">
+                  </label>
+                  <button type="button" class="btn btn-sm btn-ghost" id="appPickMediaBtn">Médiathèque</button>
+                  <span class="muted" id="appIconStatus" style="font-size:12px;"></span>
+                </div>
+              </div>
+            </div>
+            <input type="hidden" id="appTileIconUrl" value="${esc(curIcon)}">
+          </div>
+        </div>
+        <div class="gp-modal-footer">
+          <button type="button" class="btn btn-ghost btn-sm" id="appModalCancel">Annuler</button>
+          <button type="button" class="btn btn-primary btn-sm" id="appModalSave">${existingFig ? 'Enregistrer' : 'Ajouter au catalogue'}</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    const close = () => overlay.remove();
+    overlay.querySelector('#appModalClose').onclick = close;
+    overlay.querySelector('#appModalCancel').onclick = close;
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+
+    const nameEl = overlay.querySelector('#appTileName');
+    const hrefEl = overlay.querySelector('#appTileHref');
+    const catEl = overlay.querySelector('#appTileCat');
+    const newCatEl = overlay.querySelector('#appTileNewCat');
+    const ghEl = overlay.querySelector('#appTileGithub');
+    const iconUrlEl = overlay.querySelector('#appTileIconUrl');
+    const previewWrap = overlay.querySelector('#appTilePreviewWrap');
+    const statusEl = overlay.querySelector('#appIconStatus');
+
+    const setPreview = (url) => {
+      iconUrlEl.value = url || '';
+      previewWrap.innerHTML = url ? `<img src="${esc(url)}" alt="" style="width:100%;height:100%;object-fit:contain;">` : '<span class="muted" style="font-size:11px;">Icône</span>';
+    };
+
+    const pickSel = overlay.querySelector('#appArticlePick');
+    if (pickSel) {
+      pickSel.addEventListener('change', () => {
+        const opt = pickSel.options[pickSel.selectedIndex];
+        if (!opt || !opt.value) return;
+        hrefEl.value = opt.value;
+        const cleanTitle = (opt.dataset.title || '')
+          .replace(/^Installer\s+/i, '')
+          .replace(/\s+avec\s+Docker$/i, '')
+          .replace(/\s+sur\s+(Android|PC|Linux)$/i, '')
+          .trim();
+        nameEl.value = cleanTitle || opt.dataset.title || '';
+      });
+    }
+
+    catEl.addEventListener('change', () => {
+      newCatEl.classList.toggle('hidden', catEl.value !== '__new__');
+      if (catEl.value === '__new__') newCatEl.focus();
+    });
+
+    overlay.querySelector('#appFetchIconBtn').addEventListener('click', async () => {
+      const q = nameEl.value.trim();
+      const gh = ghEl.value.trim();
+      if (!q && !gh) {
+        showToast('Indiquez un nom d\'application ou une URL GitHub.', 'error');
+        return;
+      }
+      statusEl.textContent = 'Recherche…';
+      try {
+        const d = await api('/api/admin/fetch-app-icon', {
+          method: 'POST',
+          body: JSON.stringify({ query: q, githubUrl: gh })
+        });
+        setPreview(d.url);
+        statusEl.textContent = `Trouvée (${d.source})`;
+      } catch (err) {
+        statusEl.textContent = '';
+        showToast(err.message || 'Icône introuvable.', 'error');
+      }
+    });
+
+    overlay.querySelector('#appUploadIconInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      statusEl.textContent = 'Envoi…';
+      try {
+        const url = await uploadImageFile(file);
+        setPreview(url);
+        statusEl.textContent = 'Icône téléversée';
+      } catch (err) {
+        statusEl.textContent = '';
+        showToast(err.message || 'Erreur upload', 'error');
+      } finally {
+        e.target.value = '';
+      }
+    });
+
+    overlay.querySelector('#appPickMediaBtn').addEventListener('click', () => {
+      openMediaPicker((url) => {
+        setPreview(url);
+        statusEl.textContent = 'Sélectionnée';
+      });
+    });
+
+    overlay.querySelector('#appModalSave').addEventListener('click', () => {
+      const name = nameEl.value.trim();
+      const href = hrefEl.value.trim();
+      const iconUrl = iconUrlEl.value.trim();
+      const targetCat = catEl.value === '__new__' ? newCatEl.value.trim() : catEl.value;
+      if (!name || !href || !iconUrl || !targetCat) {
+        showToast('Veuillez renseigner le nom, le lien, la catégorie et l\'icône.', 'error');
+        return;
+      }
+
+      // Find or create target category heading + grid
+      let targetGrid = null;
+      const headings = Array.from(canvas.querySelectorAll('h2'));
+      const matchedH2 = headings.find(h => h.textContent.trim() === targetCat);
+      if (matchedH2) {
+        let next = matchedH2.nextElementSibling;
+        if (next && (next.classList.contains('gp-app-grid') || next.classList.contains('kg-width-wide'))) {
+          targetGrid = next;
+        } else {
+          targetGrid = document.createElement('div');
+          targetGrid.className = 'kg-width-wide gp-app-grid';
+          targetGrid.setAttribute('style', 'display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px;');
+          matchedH2.after(targetGrid);
+        }
+      } else {
+        const hr = document.createElement('hr');
+        const h2 = document.createElement('h2');
+        h2.id = targetCat.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        h2.textContent = targetCat;
+        targetGrid = document.createElement('div');
+        targetGrid.className = 'kg-width-wide gp-app-grid';
+        targetGrid.setAttribute('style', 'display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px;');
+        canvas.appendChild(hr);
+        canvas.appendChild(h2);
+        canvas.appendChild(targetGrid);
+      }
+
+      if (existingFig) existingFig.remove();
+
+      const fig = document.createElement('figure');
+      fig.className = 'kg-card kg-image-card kg-card-hascaption';
+      fig.innerHTML = `<a href="${esc(href)}"><img src="${esc(iconUrl)}" class="kg-image" alt="${esc(name)}" loading="lazy" width="200" height="200"></a><figcaption><span>${esc(name)}</span></figcaption>`;
+
+      // Insert alphabetically inside targetGrid
+      const siblings = Array.from(targetGrid.querySelectorAll(':scope > figure.kg-image-card'));
+      const insertBeforeEl = siblings.find(s => {
+        const sName = (s.querySelector('figcaption')?.textContent || '').trim();
+        return sName.localeCompare(name, 'fr', { sensitivity: 'base' }) > 0;
+      });
+      if (insertBeforeEl) targetGrid.insertBefore(fig, insertBeforeEl);
+      else targetGrid.appendChild(fig);
+
+      activeEditor.hydrateAppGrids();
+      markDirty();
+      close();
+      showToast(existingFig ? `« ${name} » mis à jour.` : `« ${name} » ajouté dans « ${targetCat} ».`, 'success');
+    });
+  }
 
   // Check for unsaved local draft recovery
   try {

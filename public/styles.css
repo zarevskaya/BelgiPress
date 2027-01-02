@@ -5292,6 +5292,99 @@ html[data-site-theme][data-hero-bg="matrix"] .site-hero {
   .app-dir-toolbar { top: 62px; }
 }
 
+/* Compact App Directory tiles inside the Admin Visual Editor */
+.gp-editor-canvas .gp-app-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(114px, 1fr)) !important;
+  gap: 12px !important;
+  margin: 12px 0 22px !important;
+}
+.gp-editor-canvas .gp-app-grid > figure.kg-image-card {
+  position: relative;
+  margin: 0 !important;
+  padding: 14px 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.gp-editor-canvas .gp-app-grid > figure.kg-image-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+.gp-editor-canvas .gp-app-grid > figure.kg-image-card > a {
+  width: 56px;
+  height: 56px;
+  border-radius: 13px;
+  background: var(--surface-2, var(--bg));
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px;
+  flex-shrink: 0;
+}
+.gp-editor-canvas .gp-app-grid > figure.kg-image-card img {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  object-fit: contain !important;
+  margin: 0 !important;
+  border-radius: 6px !important;
+  display: block;
+}
+.gp-editor-canvas .gp-app-grid > figure.kg-image-card figcaption {
+  margin: 0 !important;
+  padding: 0 !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: center;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.gp-editor-canvas .gp-app-tile-actions {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: flex;
+  gap: 3px;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+}
+.gp-editor-canvas .gp-app-grid > figure.kg-image-card:hover .gp-app-tile-actions {
+  opacity: 1;
+}
+.gp-app-tile-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.gp-app-tile-btn:hover { border-color: var(--accent); color: var(--accent); }
+.gp-app-tile-del:hover { border-color: #ef4444; color: #ef4444; }
+
 /* ==================== ARTICLE READING SHEET (STYLE BELGINUX) ==================== */
 html[data-article-surface="sheet"] .article-layout {
   grid-template-columns: minmax(0, 840px) 260px;

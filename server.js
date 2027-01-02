@@ -1868,6 +1868,117 @@ app.post('/api/admin/bookmark-meta', requireAuth, async (req, res) => {
   }
 });
 
+// Fetch official app icon from dashboard-icons or a GitHub repo (SSRF-safe allowlist)
+app.post('/api/admin/fetch-app-icon', requireAuth, async (req, res) => {
+  const query = String(req.body?.query || '').trim();
+  const githubUrl = String(req.body?.githubUrl || '').trim();
+  if (!query && !githubUrl) {
+    return res.status(400).json({ error: 'Indiquez un nom d\'application ou une URL GitHub.' });
+  }
+
+  const slugifyIcon = (s) => String(s || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+  const ALLOWED_HOSTS = new Set(['cdn.jsdelivr.net', 'api.github.com', 'raw.githubusercontent.com']);
+  async function safeFetch(urlStr, isJson = false) {
+    const u = new URL(urlStr);
+    if (u.protocol !== 'https:' || !ALLOWED_HOSTS.has(u.hostname)) throw new Error('Domaine non autorisé');
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const r = await fetch(u.href, {
+        signal: ctrl.signal,
+        headers: { 'User-Agent': 'BelgiPress/1.2' }
+      });
+      if (!r.ok) return null;
+      if (isJson) return await r.json();
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length < 100 || buf.length > 5 * 1024 * 1024) return null;
+      return buf;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
+  try {
+    let iconBuf = null;
+    let isSvg = false;
+    let source = '';
+    const baseName = slugifyIcon(query || githubUrl.split('/').pop() || 'app') || 'app';
+
+    // 1. Try dashboard-icons by app name
+    if (query) {
+      const candidates = [...new Set([baseName, baseName.replace(/-/g, '')])];
+      for (const name of candidates) {
+        for (const ext of ['svg', 'png']) {
+          const buf = await safeFetch(`https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/${ext}/${name}.${ext}`);
+          if (buf) {
+            iconBuf = buf;
+            isSvg = ext === 'svg';
+            source = 'dashboard-icons';
+            break;
+          }
+        }
+        if (iconBuf) break;
+      }
+    }
+
+    // 2. Fallback or explicit GitHub repo lookup
+    if (!iconBuf && githubUrl) {
+      const m = githubUrl.match(/^https?:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/i);
+      if (m) {
+        const owner = m[1];
+        const repo = m[2].replace(/\.git$/i, '');
+        for (const branch of ['main', 'master']) {
+          const tree = await safeFetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`, true);
+          if (!tree || !Array.isArray(tree.tree)) continue;
+          const imgPaths = tree.tree
+            .map(n => n.path)
+            .filter(p => /(?:^|\/)(?:.*(?:logo|icon|favicon|mark|brand).*\.(?:svg|png|webp))$/i.test(p))
+            .sort((a, b) => {
+              const score = (p) => (p.endsWith('.svg') ? 0 : 1) + (/favicon|logo|icon/i.test(path.basename(p)) ? 0 : 2) + p.length * 0.01;
+              return score(a) - score(b);
+            });
+          for (const rel of imgPaths.slice(0, 6)) {
+            const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+            const buf = await safeFetch(rawUrl);
+            if (buf) {
+              iconBuf = buf;
+              isSvg = rel.toLowerCase().endsWith('.svg');
+              source = `github:${owner}/${repo}`;
+              break;
+            }
+          }
+          if (iconBuf) break;
+        }
+      }
+    }
+
+    if (!iconBuf) {
+      return res.status(404).json({ error: 'Aucune icône trouvée automatiquement. Essayez avec le lien GitHub du projet ou téléversez votre icône.' });
+    }
+
+    const now = new Date();
+    const ym = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const destDir = path.join(UPLOADS_DIR, 'content', 'images', ym);
+    fs.mkdirSync(destDir, { recursive: true });
+    const fileName = `app-icon-${baseName}-${Date.now().toString(36)}.webp`;
+    const destPath = path.join(destDir, fileName);
+
+    await sharp(iconBuf, isSvg ? { density: 200, limitInputPixels: false } : undefined)
+      .resize(128, 128, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .webp({ quality: 88 })
+      .toFile(destPath);
+
+    res.json({ ok: true, url: `/content/images/${ym}/${fileName}`, source });
+  } catch (err) {
+    res.status(500).json({ error: 'Erreur lors de la récupération de l\'icône : ' + (err.message || 'erreur interne') });
+  }
+});
+
 // Ghost Import & Export
 app.post(
   '/api/admin/import/ghost',
