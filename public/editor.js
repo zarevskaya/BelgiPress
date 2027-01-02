@@ -483,7 +483,10 @@
       clone.querySelectorAll('[contenteditable]').forEach(el => el.removeAttribute('contenteditable'));
       clone.querySelectorAll('.gp-editable-card').forEach(el => el.classList.remove('gp-editable-card'));
 
-      // Remove trailing empty <p><br></p>
+      // Remove leading & trailing empty <p><br></p>
+      while (clone.firstElementChild && clone.firstElementChild.tagName === 'P' && (clone.firstElementChild.innerHTML.trim() === '' || clone.firstElementChild.innerHTML.trim() === '<br>')) {
+        clone.firstElementChild.remove();
+      }
       while (clone.lastElementChild && clone.lastElementChild.tagName === 'P' && (clone.lastElementChild.innerHTML.trim() === '' || clone.lastElementChild.innerHTML.trim() === '<br>')) {
         clone.lastElementChild.remove();
       }
@@ -986,6 +989,38 @@
       const block = this._getCurrentBlock();
       if (!block) return;
       const text = block.textContent || '';
+
+      // Remove an empty leading <p> cleanly on Backspace or Delete when another block follows
+      if (
+        block.tagName === 'P' &&
+        (e.key === 'Backspace' || e.key === 'Delete') &&
+        text.trim() === '' &&
+        !block.querySelector('img, video, iframe, hr, table') &&
+        block === this.canvas.firstElementChild &&
+        block.nextElementSibling
+      ) {
+        e.preventDefault();
+        const next = block.nextElementSibling;
+        block.remove();
+        if (e.key === 'Backspace') {
+          const titleEl = document.getElementById('edTitle');
+          if (titleEl) {
+            titleEl.focus();
+            const len = titleEl.value.length;
+            titleEl.setSelectionRange(len, len);
+          }
+        } else if (next.getAttribute('contenteditable') !== 'false') {
+          const range = document.createRange();
+          range.setStart(next, 0);
+          range.collapse(true);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+        this._positionPlusButton();
+        this.onChange();
+        return;
+      }
 
       // Exit an empty blockquote cleanly into a normal paragraph on Enter or Backspace
       if (block.tagName === 'BLOCKQUOTE' && (e.key === 'Enter' || e.key === 'Backspace') && text.trim() === '') {
