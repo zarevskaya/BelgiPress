@@ -756,6 +756,10 @@ async function renderHome(params = {}) {
         const targetPage = Number(btn.dataset.page);
         if (targetPage >= 1 && targetPage <= data.pagination.pages) {
           page = targetPage;
+          const url = new URL(window.location.href);
+          if (page > 1) url.searchParams.set('page', String(page));
+          else url.searchParams.delete('page');
+          history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
           loadPosts(true);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
@@ -2417,10 +2421,11 @@ async function router({ restoreScroll = false } = {}) {
   mobileNavDrawer.classList.add('hidden');
   const rawPath = window.location.pathname;
   const clean = rawPath.replace(/\/+$/, '') || '/';
+  const urlPage = Math.max(1, parseInt(new URLSearchParams(window.location.search).get('page') || '1', 10) || 1);
   updateActiveNav();
 
   if (clean === '/') {
-    await renderHome({});
+    await renderHome({ page: urlPage });
   } else if (clean === '/preview') {
     renderPreview();
   } else if (clean === '/tag' || clean === '/tags') {
@@ -2430,7 +2435,7 @@ async function router({ restoreScroll = false } = {}) {
   } else if (clean.startsWith('/series/')) {
     await renderSeriesPage(decodeURIComponent(clean.slice('/series/'.length)));
   } else if (clean.startsWith('/tag/')) {
-    await renderHome({ tag: decodeURIComponent(clean.slice('/tag/'.length)) });
+    await renderHome({ tag: decodeURIComponent(clean.slice('/tag/'.length)), page: urlPage });
   } else if (clean.startsWith('/post/')) {
     await renderPost(decodeURIComponent(clean.slice('/post/'.length)));
   } else if (clean.startsWith('/page/')) {
