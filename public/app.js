@@ -2305,6 +2305,7 @@ function renderArticleView({ post, prev = null, next = null, related = [], serie
 
   const contentEl = document.getElementById('articleContent');
   const tocEl = document.getElementById('tocSidebar');
+  buildToc(contentEl, tocEl);
   enhanceAppDirectory(contentEl);
   enhanceMediaCards(contentEl);
   enhanceGalleries(contentEl);
@@ -2312,7 +2313,6 @@ function renderArticleView({ post, prev = null, next = null, related = [], serie
   enhanceTables(contentEl);
   enhanceBookmarkCards(contentEl);
   enhanceCodeBlocks(contentEl);
-  buildToc(contentEl, tocEl);
   if (commentsProvider !== 'none') mountComments(commentsProvider, s.comments_config || {}, post);
 
   // Enable Lightbox zoom on article images + hide broken inline images
