@@ -1772,10 +1772,6 @@ function enhanceAppDirectory(container) {
         <button type="button" class="app-dir-mode-btn" data-mode="az">A → Z</button>
       </div>
     </div>
-    <div class="app-dir-pills" id="appDirPills">
-      <button type="button" class="app-dir-pill active" data-cat="">Toutes <span>${totalApps}</span></button>
-      ${catNames.map(c => `<button type="button" class="app-dir-pill" data-cat="${esc(c.name)}">${esc(c.name)} <span>${c.count}</span></button>`).join('')}
-    </div>
     <div class="app-dir-meta-row">
       <span class="app-dir-stats" id="appDirStats">${totalApps} applications · ${sections.length} catégories</span>
       <button type="button" class="app-dir-reset hidden" id="appDirReset">Réinitialiser les filtres</button>
@@ -1792,7 +1788,6 @@ function enhanceAppDirectory(container) {
   const input = toolbar.querySelector('#appDirSearch');
   const clearBtn = toolbar.querySelector('#appDirClear');
   const catSelect = toolbar.querySelector('#appDirCatSelect');
-  const pillsWrap = toolbar.querySelector('#appDirPills');
   const statsEl = toolbar.querySelector('#appDirStats');
   const resetBtn = toolbar.querySelector('#appDirReset');
   const modeBtns = toolbar.querySelectorAll('.app-dir-mode-btn');
@@ -1802,9 +1797,6 @@ function enhanceAppDirectory(container) {
 
   function syncCategoryUI() {
     catSelect.value = activeCat;
-    pillsWrap.querySelectorAll('.app-dir-pill').forEach(p => {
-      p.classList.toggle('active', p.dataset.cat === activeCat);
-    });
   }
 
   function applyFilter() {
@@ -1871,13 +1863,6 @@ function enhanceAppDirectory(container) {
   });
   catSelect.addEventListener('change', () => {
     activeCat = catSelect.value;
-    syncCategoryUI();
-    applyFilter();
-  });
-  pillsWrap.addEventListener('click', (e) => {
-    const btn = e.target.closest('.app-dir-pill');
-    if (!btn) return;
-    activeCat = btn.dataset.cat || '';
     syncCategoryUI();
     applyFilter();
   });
