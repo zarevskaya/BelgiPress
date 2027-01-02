@@ -42,6 +42,56 @@ function toDatetimeLocal(iso) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function getMediaKind(m) {
+  const mime = String(m.mime_type || '').toLowerCase();
+  const ref = String(m.path || m.filename || '').toLowerCase();
+  if (mime.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv)(?:$|\?)/i.test(ref)) return 'video';
+  if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif|svg|ico)(?:$|\?)/i.test(ref)) return 'image';
+  return 'file';
+}
+
+function renderMediaThumb(m, interactive = false) {
+  const kind = getMediaKind(m);
+  const label = esc(m.original_name || m.filename || '');
+  if (kind === 'video') {
+    return `
+      <div class="media-thumb-wrap is-video"${interactive ? ` data-preview-video="${esc(m.path)}" data-preview-title="${label}" title="Cliquer pour prévisualiser la vidéo"` : ''}>
+        <video src="${esc(m.path)}#t=0.5" muted playsinline preload="metadata"></video>
+        <span class="media-badge">VIDÉO</span>
+        <span class="media-play-pill" aria-hidden="true">▶</span>
+      </div>
+    `;
+  }
+  if (kind === 'file') {
+    const ext = (String(m.filename || m.path || '').split('.').pop() || 'FILE').toUpperCase().slice(0, 6);
+    return `
+      <div class="media-thumb-wrap is-file">
+        <span class="media-file-icon" aria-hidden="true">📄</span>
+        <span class="media-badge">${esc(ext)}</span>
+      </div>
+    `;
+  }
+  return `<img src="${esc(m.path)}" alt="${label}" loading="lazy">`;
+}
+
+function openVideoPreviewModal(url, title) {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `
+    <div class="modal" style="max-width:860px;width:94vw;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;">
+        <h3 style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;">${esc(title || 'Aperçu vidéo')}</h3>
+        <button type="button" class="btn btn-sm" id="vpClose">✕</button>
+      </div>
+      <video src="${esc(url)}" controls autoplay playsinline style="width:100%;max-height:70vh;border-radius:8px;background:#000;display:block;"></video>
+    </div>
+  `;
+  document.body.appendChild(backdrop);
+  const close = () => backdrop.remove();
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+  backdrop.querySelector('#vpClose').onclick = close;
+}
+
 function openMediaPicker(onSelect) {
   const backdrop = document.createElement('div');
   backdrop.className = 'gp-modal-backdrop';
@@ -80,7 +130,7 @@ function openMediaPicker(onSelect) {
       } else {
         grid.innerHTML = `<div class="media-grid">${items.map(m => `
           <button type="button" class="media-item" data-pick-url="${esc(m.path)}" style="cursor:pointer;text-align:left;padding:0;background:var(--surface);border:1px solid var(--border);">
-            <img src="${esc(m.path)}" alt="${esc(m.original_name || m.filename)}" loading="lazy">
+            ${renderMediaThumb(m, false)}
             <div class="media-item-meta">
               <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;">${esc(m.original_name || m.filename)}</strong>
             </div>
@@ -1409,7 +1459,7 @@ async function renderMedia(main, state = { q: '', page: 1 }) {
         <div class="media-grid">
           ${media.map(m => `
             <div class="media-item">
-              <img src="${esc(m.path)}" alt="${esc(m.original_name || m.filename)}" loading="lazy">
+              ${renderMediaThumb(m, true)}
               <div class="media-item-meta">
                 <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(m.original_name || m.filename)}</strong>
                 <div style="display:flex;gap:6px;">
@@ -1507,7 +1557,7 @@ async function renderMedia(main, state = { q: '', page: 1 }) {
     fd.append('file', file);
     try {
       await api('/api/admin/media/upload', { method: 'POST', body: fd });
-      showToast('Image téléversée.');
+      showToast('Fichier téléversé.');
       renderMedia(main, { q: '', page: 1 });
     } catch (err) {
       showToast(err.message, 'error');
@@ -1523,6 +1573,17 @@ async function renderMedia(main, state = { q: '', page: 1 }) {
         showToast('Impossible de copier automatiquement.', 'error');
       }
     };
+  });
+
+  main.querySelectorAll('[data-preview-video]').forEach(wrap => {
+    const vid = wrap.querySelector('video');
+    if (vid) {
+      wrap.addEventListener('mouseenter', () => { vid.play().catch(() => {}); });
+      wrap.addEventListener('mouseleave', () => { vid.pause(); });
+    }
+    wrap.addEventListener('click', () => {
+      openVideoPreviewModal(wrap.dataset.previewVideo, wrap.dataset.previewTitle);
+    });
   });
 
   main.querySelectorAll('[data-del-media]').forEach(btn => {
