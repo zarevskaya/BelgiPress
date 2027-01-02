@@ -2606,7 +2606,6 @@ async function renderSeriesPage(slug) {
         <div class="container">
           <div class="hero-eyebrow">Série d'articles · ${ser.total} partie${ser.total > 1 ? 's' : ''}</div>
           <h1>${esc(ser.title)}</h1>
-          <p>Suivez ce guide étape par étape dans l'ordre recommandé.</p>
         </div>
       </section>
       <section class="posts-section">
