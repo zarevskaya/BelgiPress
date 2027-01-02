@@ -55,6 +55,7 @@ Il est pensé pour être simple à installer, agréable à utiliser au quotidien
 
 ### Migration Ghost & Sauvegarde
 - **Import Ghost CMS** (versions 2.x à 6.x) : importez vos articles, pages, brouillons, tags, auteurs et votre archive d'images `.zip` en quelques clics.
+- **Import d'un pack de couvertures (`.zip`)** : mettez à jour en lot les images de couverture de plusieurs articles d'un coup (archive `.zip` contenant les images + un fichier `covers.json` associant chaque `slug` à son image) sans toucher au contenu.
 - **Sauvegarde complète `.zip`** (base de données + tous vos médias) et export `.json` en un clic depuis l'administration.
 
 ### Sécurité intégrée
