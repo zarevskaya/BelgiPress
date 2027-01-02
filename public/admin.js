@@ -2567,6 +2567,22 @@ async function renderSettings(main) {
           <label for="setLogo">URL du logo (optionnel)</label>
           <input type="text" id="setLogo" class="input" placeholder="/content/images/logo.png" value="${esc(settings.logo)}">
         </div>
+        <div class="form-group">
+          <label for="setCoverImg">Image de partage du site (OpenGraph / réseaux sociaux)</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input type="text" id="setCoverImg" class="input" style="flex:1;min-width:220px;" placeholder="/content/images/couverture.webp" value="${esc(settings.cover_image || '')}">
+            <span class="btn btn-sm gp-file-trigger">
+              Téléverser
+              <input type="file" id="setCoverUpload" accept="image/*" class="gp-file-overlay-input">
+            </span>
+            <button type="button" class="btn btn-sm" id="setCoverPickBtn">Médiathèque</button>
+            <button type="button" class="btn btn-sm btn-danger ${settings.cover_image ? '' : 'hidden'}" id="setCoverClearBtn">Retirer</button>
+          </div>
+          <div id="setCoverPreview" class="gp-poster-preview ${settings.cover_image ? '' : 'hidden'}" style="margin-top:8px;max-width:380px;">
+            ${settings.cover_image ? `<img src="${esc(settings.cover_image)}" alt="Image de partage du site">` : ''}
+          </div>
+          <span class="muted" style="font-size:12px;">Image affichée lorsqu'on partage l'accueil de ton site sur Discord, WhatsApp, X, Facebook… (format recommandé 1200×630 ou 1200×500).</span>
+        </div>
         <div>
           <button type="submit" class="btn btn-primary">Enregistrer les paramètres</button>
         </div>
@@ -3015,6 +3031,44 @@ async function renderSettings(main) {
     }
   });
 
+  const setCoverInput = document.getElementById('setCoverImg');
+  const setCoverPreview = document.getElementById('setCoverPreview');
+  const setCoverClearBtn = document.getElementById('setCoverClearBtn');
+  const refreshSiteCover = (url) => {
+    const clean = String(url || '').trim();
+    if (setCoverInput) setCoverInput.value = clean;
+    if (clean) {
+      setCoverPreview.innerHTML = `<img src="${esc(clean)}" alt="Image de partage du site">`;
+      setCoverPreview.classList.remove('hidden');
+      setCoverClearBtn?.classList.remove('hidden');
+    } else {
+      setCoverPreview.innerHTML = '';
+      setCoverPreview.classList.add('hidden');
+      setCoverClearBtn?.classList.add('hidden');
+    }
+  };
+  setCoverInput?.addEventListener('input', () => refreshSiteCover(setCoverInput.value));
+  document.getElementById('setCoverUpload')?.addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      showToast('Téléversement de l\'image de partage...');
+      const url = await uploadMediaWithProgress(f);
+      refreshSiteCover(url);
+      showToast('Image chargée — clique sur Enregistrer les paramètres.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+  document.getElementById('setCoverPickBtn')?.addEventListener('click', () => {
+    openMediaPicker((url) => {
+      refreshSiteCover(url);
+      showToast('Image sélectionnée — clique sur Enregistrer les paramètres.');
+    });
+  });
+  setCoverClearBtn?.addEventListener('click', () => refreshSiteCover(''));
+
   document.getElementById('siteSettingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
@@ -3024,6 +3078,7 @@ async function renderSettings(main) {
           title: document.getElementById('setTitle').value,
           description: document.getElementById('setDesc').value,
           logo: document.getElementById('setLogo').value,
+          cover_image: document.getElementById('setCoverImg').value.trim(),
           posts_per_page: document.getElementById('setPerPage').value
         })
       });
