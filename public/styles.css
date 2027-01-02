@@ -4980,6 +4980,44 @@ html[data-site-theme][data-hero-bg="matrix"] .site-hero {
   gap: 8px;
   flex-wrap: wrap;
 }
+.share-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, var(--bg));
+  color: var(--text-muted);
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.15s ease, color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.share-icon-btn:hover {
+  transform: translateY(-2px);
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+.share-net-x:hover,
+.share-net-threads:hover { color: var(--text); border-color: var(--text-muted); }
+.share-net-bsky:hover { color: #0085ff; border-color: rgba(0, 133, 255, 0.45); background: rgba(0, 133, 255, 0.1); }
+.share-net-mastodon:hover { color: #6364ff; border-color: rgba(99, 100, 255, 0.45); background: rgba(99, 100, 255, 0.1); }
+.share-net-linkedin:hover { color: #0a66c2; border-color: rgba(10, 102, 194, 0.45); background: rgba(10, 102, 194, 0.1); }
+.share-net-reddit:hover { color: #ff4500; border-color: rgba(255, 69, 0, 0.45); background: rgba(255, 69, 0, 0.1); }
+.share-net-whatsapp:hover { color: #25d366; border-color: rgba(37, 211, 102, 0.45); background: rgba(37, 211, 102, 0.1); }
+.share-net-telegram:hover { color: #26a5e4; border-color: rgba(38, 165, 228, 0.45); background: rgba(38, 165, 228, 0.1); }
+.share-net-facebook:hover { color: #1877f2; border-color: rgba(24, 119, 242, 0.45); background: rgba(24, 119, 242, 0.1); }
+.share-net-email:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.share-copy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+}
 
 /* ==================== ARTICLE READING SHEET (STYLE BELGINUX) ==================== */
 html[data-article-surface="sheet"] .article-layout {
