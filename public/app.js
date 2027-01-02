@@ -202,9 +202,13 @@ async function loadSite() {
   siteTitleEl.textContent = displayName;
   footerTitleEl.textContent = s.title || 'BelgiPress';
   footerDescEl.textContent = s.description || 'Publication indépendante propulsée par BelgiPress.';
-  footerCopyEl.textContent = (s.footer_text && String(s.footer_text).trim())
+  const rawFooterCopy = (s.footer_text && String(s.footer_text).trim())
     ? String(s.footer_text).trim()
     : `© ${new Date().getFullYear()} ${displayName} · BelgiPress`;
+  footerCopyEl.innerHTML = esc(rawFooterCopy).replace(
+    /\bBelgiPress\b/g,
+    '<a href="https://github.com/zarevskaya/BelgiPress" target="_blank" rel="noopener noreferrer" class="footer-credit-link">BelgiPress</a>'
+  );
 
   const footerLinksEl = document.getElementById('footerLinks');
   if (footerLinksEl && Array.isArray(s.footer_links) && s.footer_links.length) {

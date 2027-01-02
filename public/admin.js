@@ -363,7 +363,7 @@ function renderShell() {
         <div class="admin-sidebar-footer">
           <a href="/" class="btn btn-sm" target="_blank" rel="noopener">Voir le site ↗</a>
           <button class="btn btn-ghost btn-sm" id="logoutBtn" style="justify-content:flex-start;">Déconnexion (${esc(currentUser?.name || 'Admin')})</button>
-          <span style="padding:4px 8px;">BelgiPress v1.2.0</span>
+          <a href="https://github.com/zarevskaya/BelgiPress" target="_blank" rel="noopener noreferrer" style="padding:4px 8px;color:inherit;text-decoration:none;">BelgiPress v1.3.0</a>
         </div>
       </aside>
       <main class="admin-main" id="adminMain"></main>
