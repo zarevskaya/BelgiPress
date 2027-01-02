@@ -1733,52 +1733,131 @@ function enhanceAppDirectory(container) {
 
   if (!totalApps) return;
 
-  // Insert sleek live search bar before the first category
+  // Build unified A-Z container (cloned tiles, sorted alphabetically)
+  const azGrid = document.createElement('div');
+  azGrid.className = 'app-dir-grid app-dir-az-grid hidden';
+  const allTiles = sections.flatMap(s => s.tiles.map(t => ({
+    name: t.querySelector('.app-dir-name')?.textContent || '',
+    cat: s.heading?.childNodes[0]?.textContent?.trim() || '',
+    search: t.dataset.search || '',
+    node: t.cloneNode(true)
+  }))).sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+  allTiles.forEach(item => {
+    item.node.dataset.cat = item.cat;
+    item.node.dataset.search = item.search;
+    azGrid.appendChild(item.node);
+  });
+
+  // Insert sleek search + category filter + A-Z engine before the first category
   const firstAnchor = sections[0].hrBefore || sections[0].heading || sections[0].grid;
   const toolbar = document.createElement('div');
   toolbar.className = 'app-dir-toolbar';
+  const catNames = sections.map(s => ({
+    name: s.heading?.childNodes[0]?.textContent?.trim() || 'Autres',
+    count: s.tiles.length
+  }));
   toolbar.innerHTML = `
-    <div class="app-dir-search-wrap">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-      <input type="search" id="appDirSearch" class="app-dir-search-input" placeholder="Filtrer parmi ${totalApps} applications (ex. docker, jellyfin, backup)…" autocomplete="off">
-      <button type="button" id="appDirClear" class="app-dir-clear hidden" aria-label="Effacer">✕</button>
+    <div class="app-dir-controls-row">
+      <div class="app-dir-search-wrap">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input type="search" id="appDirSearch" class="app-dir-search-input" placeholder="Rechercher une application ou une catégorie…" autocomplete="off">
+        <button type="button" id="appDirClear" class="app-dir-clear hidden" aria-label="Effacer">✕</button>
+      </div>
+      <select id="appDirCatSelect" class="app-dir-select" aria-label="Filtrer par catégorie">
+        <option value="">Toutes les catégories (${totalApps})</option>
+        ${catNames.map(c => `<option value="${esc(c.name)}">${esc(c.name)} (${c.count})</option>`).join('')}
+      </select>
+      <div class="app-dir-mode-group" role="group" aria-label="Mode d'affichage">
+        <button type="button" class="app-dir-mode-btn active" data-mode="grouped">Catégories</button>
+        <button type="button" class="app-dir-mode-btn" data-mode="az">A → Z</button>
+      </div>
     </div>
-    <span class="app-dir-stats" id="appDirStats">${totalApps} applications · ${sections.length} catégories</span>
+    <div class="app-dir-pills" id="appDirPills">
+      <button type="button" class="app-dir-pill active" data-cat="">Toutes <span>${totalApps}</span></button>
+      ${catNames.map(c => `<button type="button" class="app-dir-pill" data-cat="${esc(c.name)}">${esc(c.name)} <span>${c.count}</span></button>`).join('')}
+    </div>
+    <div class="app-dir-meta-row">
+      <span class="app-dir-stats" id="appDirStats">${totalApps} applications · ${sections.length} catégories</span>
+      <button type="button" class="app-dir-reset hidden" id="appDirReset">Réinitialiser les filtres</button>
+    </div>
   `;
   const emptyBox = document.createElement('div');
   emptyBox.className = 'app-dir-empty hidden';
   emptyBox.textContent = 'Aucune application ne correspond à cette recherche.';
 
   firstAnchor.parentNode.insertBefore(toolbar, firstAnchor);
+  toolbar.after(azGrid);
   sections[sections.length - 1].grid.after(emptyBox);
 
   const input = toolbar.querySelector('#appDirSearch');
   const clearBtn = toolbar.querySelector('#appDirClear');
+  const catSelect = toolbar.querySelector('#appDirCatSelect');
+  const pillsWrap = toolbar.querySelector('#appDirPills');
   const statsEl = toolbar.querySelector('#appDirStats');
+  const resetBtn = toolbar.querySelector('#appDirReset');
+  const modeBtns = toolbar.querySelectorAll('.app-dir-mode-btn');
+
+  let activeCat = '';
+  let viewMode = 'grouped';
+
+  function syncCategoryUI() {
+    catSelect.value = activeCat;
+    pillsWrap.querySelectorAll('.app-dir-pill').forEach(p => {
+      p.classList.toggle('active', p.dataset.cat === activeCat);
+    });
+  }
 
   function applyFilter() {
     const q = norm(input.value);
     clearBtn.classList.toggle('hidden', !q);
+    resetBtn.classList.toggle('hidden', !q && !activeCat && viewMode === 'grouped');
+
     let visibleApps = 0;
     let visibleCats = 0;
-    for (const sec of sections) {
-      let secVisible = 0;
-      for (const t of sec.tiles) {
-        const match = !q || t.dataset.search.includes(q);
-        t.classList.toggle('hidden', !match);
-        if (match) secVisible++;
-      }
-      const showSec = secVisible > 0;
-      sec.grid.classList.toggle('hidden', !showSec);
-      if (sec.heading) sec.heading.classList.toggle('hidden', !showSec);
-      if (sec.hrBefore) sec.hrBefore.classList.toggle('hidden', !showSec);
-      if (sec.countEl) sec.countEl.textContent = String(secVisible);
-      if (showSec) {
-        visibleCats++;
-        visibleApps += secVisible;
+
+    if (viewMode === 'az') {
+      sections.forEach(sec => {
+        sec.grid.classList.add('hidden');
+        if (sec.heading) sec.heading.classList.add('hidden');
+        if (sec.hrBefore) sec.hrBefore.classList.add('hidden');
+      });
+      const catsSeen = new Set();
+      allTiles.forEach(item => {
+        const matchCat = !activeCat || item.cat === activeCat;
+        const matchQ = !q || item.search.includes(q);
+        const show = matchCat && matchQ;
+        item.node.classList.toggle('hidden', !show);
+        if (show) {
+          visibleApps++;
+          catsSeen.add(item.cat);
+        }
+      });
+      visibleCats = catsSeen.size;
+      azGrid.classList.toggle('hidden', visibleApps === 0);
+    } else {
+      azGrid.classList.add('hidden');
+      for (const sec of sections) {
+        const secCatName = sec.heading?.childNodes[0]?.textContent?.trim() || 'Autres';
+        const matchCat = !activeCat || secCatName === activeCat;
+        let secVisible = 0;
+        for (const t of sec.tiles) {
+          const match = matchCat && (!q || t.dataset.search.includes(q));
+          t.classList.toggle('hidden', !match);
+          if (match) secVisible++;
+        }
+        const showSec = secVisible > 0;
+        sec.grid.classList.toggle('hidden', !showSec);
+        if (sec.heading) sec.heading.classList.toggle('hidden', !showSec);
+        if (sec.hrBefore) sec.hrBefore.classList.toggle('hidden', !showSec);
+        if (sec.countEl) sec.countEl.textContent = String(secVisible);
+        if (showSec) {
+          visibleCats++;
+          visibleApps += secVisible;
+        }
       }
     }
-    statsEl.textContent = q
+
+    statsEl.textContent = (q || activeCat)
       ? `${visibleApps} résultat${visibleApps > 1 ? 's' : ''} · ${visibleCats} catégorie${visibleCats > 1 ? 's' : ''}`
       : `${totalApps} applications · ${sections.length} catégories`;
     emptyBox.classList.toggle('hidden', visibleApps > 0);
@@ -1789,6 +1868,33 @@ function enhanceAppDirectory(container) {
     input.value = '';
     applyFilter();
     input.focus();
+  });
+  catSelect.addEventListener('change', () => {
+    activeCat = catSelect.value;
+    syncCategoryUI();
+    applyFilter();
+  });
+  pillsWrap.addEventListener('click', (e) => {
+    const btn = e.target.closest('.app-dir-pill');
+    if (!btn) return;
+    activeCat = btn.dataset.cat || '';
+    syncCategoryUI();
+    applyFilter();
+  });
+  modeBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      viewMode = btn.dataset.mode || 'grouped';
+      modeBtns.forEach(b => b.classList.toggle('active', b === btn));
+      applyFilter();
+    });
+  });
+  resetBtn.addEventListener('click', () => {
+    input.value = '';
+    activeCat = '';
+    viewMode = 'grouped';
+    modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === 'grouped'));
+    syncCategoryUI();
+    applyFilter();
   });
 }
 
