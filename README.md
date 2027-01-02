@@ -4,7 +4,7 @@
 Il est pensé pour être simple à installer, agréable à utiliser au quotidien et **compatible avec Ghost CMS** si vous souhaitez migrer un blog existant.
 
 <p align="center">
-  <img src="docs/screenshots/editeur.webp" alt="Éditeur visuel BelgiPress et menu rapide /" width="100%">
+  <img src="docs/screenshots/site-public.webp" alt="BelgiPress — Site public avec carrousel À la une et grille d'articles" width="100%">
 </p>
 
 ---
@@ -16,10 +16,16 @@ Il est pensé pour être simple à installer, agréable à utiliser au quotidien
 | ![Tableau de bord](docs/screenshots/dashboard.webp) | ![Liste des articles](docs/screenshots/articles.webp) |
 | *Statistiques, articles les plus lus et import Ghost en 1 clic* | *Filtres, tri, duplication et actions groupées* |
 
-| Thèmes & personnalisation | Galeries photo & Lightbox |
+| Éditeur visuel & menu rapide `/` | Thèmes & personnalisation |
 | :---: | :---: |
-| ![Paramètres et thèmes](docs/screenshots/themes-parametres.webp) | ![Galerie photo Lightbox](docs/screenshots/galerie-lightbox.webp) |
-| *3 thèmes prêts à l'emploi, dispositions, couleurs et cartes au choix* | *Lightbox plein écran avec flèches, swipe mobile et miniatures* |
+| ![Éditeur visuel](docs/screenshots/editeur.webp) | ![Paramètres et thèmes](docs/screenshots/themes-parametres.webp) |
+| *Menu `/`, tableaux, vidéos, fichiers joints, galeries et sauvegarde auto* | *3 thèmes prêts à l'emploi, dispositions, couleurs et cartes au choix* |
+
+<p align="center">
+  <strong>Galeries photo & Lightbox interactive</strong><br>
+  <img src="docs/screenshots/galerie-lightbox.webp" alt="Galerie photo Lightbox interactive" width="75%"><br>
+  <em>Lightbox plein écran avec navigation flèches, swipe mobile, compteur et bandeau de miniatures</em>
+</p>
 
 ---
 
