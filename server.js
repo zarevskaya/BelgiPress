@@ -836,9 +836,66 @@ app.get('/api/public/posts/:slug', (req, res) => {
       `).all(...tagIds, post.id);
       related = enrichPosts(relRows).map(({ html, markdown, ...rest }) => rest);
     }
+    if (related.length < 3) {
+      const excludeIds = [post.id, ...related.map(r => r.id)];
+      const phEx = excludeIds.map(() => '?').join(',');
+      const fillRows = db.prepare(`
+        SELECT * FROM posts
+        WHERE id NOT IN (${phEx}) AND type = 'post' AND status = 'published'
+        ORDER BY COALESCE(published_at, created_at) DESC
+        LIMIT ?
+      `).all(...excludeIds, 3 - related.length);
+      related = related.concat(enrichPosts(fillRows).map(({ html, markdown, ...rest }) => rest));
+    }
   }
 
-  res.json({ post, prev, next, related });
+  let series = null;
+  if (post.series_slug) {
+    const sRows = db.prepare(`
+      SELECT id, slug, title, series_order, published_at, created_at, reading_time
+      FROM posts
+      WHERE series_slug = ? AND status = 'published'
+      ORDER BY CASE WHEN series_order > 0 THEN series_order ELSE 9999 END ASC, COALESCE(published_at, created_at) ASC
+    `).all(post.series_slug);
+    if (sRows.length > 0) {
+      const idx = sRows.findIndex(r => r.id === post.id);
+      series = {
+        slug: post.series_slug,
+        title: post.series_title || post.series_slug,
+        currentIndex: idx >= 0 ? idx + 1 : 1,
+        total: sRows.length,
+        items: sRows,
+        prev: idx > 0 ? sRows[idx - 1] : null,
+        next: idx >= 0 && idx < sRows.length - 1 ? sRows[idx + 1] : null
+      };
+    }
+  }
+
+  res.json({ post, prev, next, related, series });
+});
+
+app.get('/api/public/series/:slug', (req, res) => {
+  const sSlug = String(req.params.slug || '').trim();
+  const rows = db.prepare(`
+    SELECT * FROM posts
+    WHERE series_slug = ? AND status = 'published'
+    ORDER BY CASE WHEN series_order > 0 THEN series_order ELSE 9999 END ASC, COALESCE(published_at, created_at) ASC
+  `).all(sSlug);
+  if (!rows.length) return res.status(404).json({ error: 'Série introuvable' });
+  const posts = enrichPosts(rows).map(({ html, markdown, ...rest }) => rest);
+  const title = rows.find(r => r.series_title)?.series_title || sSlug;
+  res.json({ series: { slug: sSlug, title, total: posts.length }, posts });
+});
+
+app.get('/api/admin/series', requireAuth, (req, res) => {
+  const rows = db.prepare(`
+    SELECT series_slug, MAX(series_title) as series_title, COUNT(*) as count
+    FROM posts
+    WHERE series_slug IS NOT NULL AND series_slug != ''
+    GROUP BY series_slug
+    ORDER BY series_title ASC
+  `).all();
+  res.json({ series: rows });
 });
 
 app.get('/api/public/tags/:slug', (req, res) => {
@@ -1134,19 +1191,25 @@ app.post('/api/admin/posts', requireAuth, (req, res) => {
   const status = ['published', 'draft', 'scheduled'].includes(b.status) ? b.status : 'draft';
   const publishedAt = b.published_at || (status === 'published' ? now : null);
 
+  const seriesTitle = String(b.series_title || '').trim();
+  const seriesSlug = seriesTitle ? slugify(b.series_slug || seriesTitle) : '';
+  const seriesOrder = seriesSlug ? Math.max(0, parseInt(b.series_order, 10) || 0) : 0;
+
   db.prepare(`
     INSERT INTO posts (
       id, uuid, title, slug, html, markdown, feature_image, feature_image_alt,
       feature_image_caption, featured, type, status, custom_excerpt,
       meta_title, meta_description, codeinjection_head, codeinjection_foot,
+      series_slug, series_title, series_order,
       reading_time, created_at, updated_at, published_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id, crypto.randomUUID(), title, slug, html, markdown,
     b.feature_image || null, b.feature_image_alt || null, b.feature_image_caption || null,
     b.featured ? 1 : 0, type, status, b.custom_excerpt || null,
     b.meta_title || null, b.meta_description || null,
     b.codeinjection_head || null, b.codeinjection_foot || null,
+    seriesSlug, seriesTitle, seriesOrder,
     computeReadingTime(html), now, now, publishedAt
   );
 
@@ -1206,12 +1269,19 @@ app.put('/api/admin/posts/:id', requireAuth, (req, res) => {
     saveRevisionSnapshot(existing);
   }
 
+  const nextSeriesTitle = b.series_title !== undefined ? String(b.series_title || '').trim() : (existing.series_title || '');
+  const nextSeriesSlug = nextSeriesTitle ? slugify((b.series_slug !== undefined ? b.series_slug : '') || nextSeriesTitle) : '';
+  const nextSeriesOrder = nextSeriesSlug
+    ? Math.max(0, parseInt(b.series_order !== undefined ? b.series_order : existing.series_order, 10) || 0)
+    : 0;
+
   db.prepare(`
     UPDATE posts SET
       title = ?, slug = ?, html = ?, markdown = ?,
       feature_image = ?, feature_image_alt = ?, feature_image_caption = ?,
       featured = ?, type = ?, status = ?, custom_excerpt = ?,
       meta_title = ?, meta_description = ?, codeinjection_head = ?, codeinjection_foot = ?,
+      series_slug = ?, series_title = ?, series_order = ?,
       reading_time = ?, updated_at = ?, published_at = ?
     WHERE id = ?
   `).run(
@@ -1226,6 +1296,7 @@ app.put('/api/admin/posts/:id', requireAuth, (req, res) => {
     b.meta_description !== undefined ? (b.meta_description || null) : existing.meta_description,
     b.codeinjection_head !== undefined ? (b.codeinjection_head || null) : existing.codeinjection_head,
     b.codeinjection_foot !== undefined ? (b.codeinjection_foot || null) : existing.codeinjection_foot,
+    nextSeriesSlug, nextSeriesTitle, nextSeriesOrder,
     computeReadingTime(html), now, publishedAt, existing.id
   );
 

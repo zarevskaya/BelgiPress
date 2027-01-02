@@ -859,10 +859,12 @@ async function renderEditor(main, opts = {}) {
     authors: []
   };
 
-  if (opts.id) {
-    const res = await api(`/api/admin/posts/${opts.id}`);
-    post = res.post;
-  }
+  const [seriesRes, postRes] = await Promise.all([
+    api('/api/admin/series').catch(() => ({ series: [] })),
+    opts.id ? api(`/api/admin/posts/${opts.id}`) : Promise.resolve(null)
+  ]);
+  const existingSeries = seriesRes?.series || [];
+  if (postRes?.post) post = postRes.post;
 
   let viewMode = 'visual';
   let drawerOpen = false;
@@ -951,6 +953,21 @@ async function renderEditor(main, opts = {}) {
             <input type="checkbox" id="edFeatured" ${post.featured ? 'checked' : ''}>
             Mettre en avant (À la une)
           </label>
+
+          <div style="border-top:1px solid var(--border);padding-top:12px;">
+            <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-faint);margin-bottom:8px;">Série d'articles</div>
+            <div class="form-group">
+              <label for="edSeriesTitle">Nom de la série <span class="muted" style="font-weight:400;">(ex. Guide QNAP)</span></label>
+              <input type="text" id="edSeriesTitle" list="edSeriesList" class="input" value="${esc(post.series_title || '')}" placeholder="Laisser vide si hors série">
+              <datalist id="edSeriesList">
+                ${existingSeries.map(s => `<option value="${esc(s.series_title || s.series_slug)}"></option>`).join('')}
+              </datalist>
+            </div>
+            <div class="form-group">
+              <label for="edSeriesOrder">Numéro / Partie</label>
+              <input type="number" id="edSeriesOrder" class="input" min="1" max="99" value="${post.series_order ? esc(String(post.series_order)) : ''}" placeholder="1, 2, 3…">
+            </div>
+          </div>
 
           <div class="form-group">
             <label for="edFeatureImg">Image de couverture (URL)</label>
@@ -1203,7 +1220,7 @@ async function renderEditor(main, opts = {}) {
     }
   } catch {}
 
-  ['edTitle', 'edHtml', 'edSlug', 'edType', 'edStatus', 'edPublishedAt', 'edFeatured', 'edFeatureImg', 'edFeatureAlt', 'edFeatureCaption', 'edExcerpt', 'edMetaTitle', 'edMetaDesc'].forEach(id => {
+  ['edTitle', 'edHtml', 'edSlug', 'edType', 'edStatus', 'edPublishedAt', 'edFeatured', 'edSeriesTitle', 'edSeriesOrder', 'edFeatureImg', 'edFeatureAlt', 'edFeatureCaption', 'edExcerpt', 'edMetaTitle', 'edMetaDesc'].forEach(id => {
     document.getElementById(id)?.addEventListener('input', markDirty);
     document.getElementById(id)?.addEventListener('change', markDirty);
   });
@@ -1263,6 +1280,8 @@ async function renderEditor(main, opts = {}) {
       custom_excerpt: document.getElementById('edExcerpt').value,
       meta_title: document.getElementById('edMetaTitle').value,
       meta_description: document.getElementById('edMetaDesc').value,
+      series_title: document.getElementById('edSeriesTitle')?.value || '',
+      series_order: document.getElementById('edSeriesOrder')?.value || 0,
       html: finalHtml,
       contentMode: 'html',
       tagIds

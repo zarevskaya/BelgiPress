@@ -145,11 +145,21 @@ function initDb() {
     db.exec('ALTER TABLE tags ADD COLUMN accent_color TEXT');
   }
 
-  // Safe migration: add views counter to existing posts table if missing
+  // Safe migration: add views counter & series columns to existing posts table if missing
   const postCols = db.prepare('PRAGMA table_info(posts)').all().map(c => c.name);
   if (!postCols.includes('views')) {
     db.exec('ALTER TABLE posts ADD COLUMN views INTEGER NOT NULL DEFAULT 0');
   }
+  if (!postCols.includes('series_slug')) {
+    db.exec("ALTER TABLE posts ADD COLUMN series_slug TEXT DEFAULT ''");
+  }
+  if (!postCols.includes('series_title')) {
+    db.exec("ALTER TABLE posts ADD COLUMN series_title TEXT DEFAULT ''");
+  }
+  if (!postCols.includes('series_order')) {
+    db.exec('ALTER TABLE posts ADD COLUMN series_order INTEGER NOT NULL DEFAULT 0');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_posts_series ON posts(series_slug, series_order)');
 
   // Safe migration: add 2FA TOTP columns to existing users table if missing
   const userCols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);

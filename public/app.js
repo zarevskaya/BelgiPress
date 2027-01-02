@@ -967,6 +967,25 @@ const ICON_COPY_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="non
 const ICON_CHECK_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
 const ICON_WRAP_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 21 6"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><polyline points="16 16 14 18 16 20"/><line x1="3" y1="18" x2="10" y2="18"/></svg>';
 
+function guessCodeFilename(langId, rawText) {
+  const txt = String(rawText || '');
+  if (langId === 'yaml' || langId === 'yml') {
+    return /^\s*services\s*:/m.test(txt) ? 'docker-compose.yml' : 'config.yml';
+  }
+  if (langId === 'bash' || langId === 'sh' || langId === 'shell') return 'script.sh';
+  if (langId === 'dockerfile' || langId === 'docker') return 'Dockerfile';
+  if (langId === 'json') return 'config.json';
+  if (langId === 'nginx' || langId === 'conf') return 'nginx.conf';
+  if (langId === 'python' || langId === 'py') return 'script.py';
+  if (langId === 'sql') return 'query.sql';
+  if (langId === 'toml') return 'config.toml';
+  if (langId === 'ini' || langId === 'env') return /^\s*[A-Z0-9_]+=/.test(txt) ? 'config.env' : 'config.ini';
+  if (langId === 'js' || langId === 'javascript') return 'script.js';
+  if (langId === 'css') return 'styles.css';
+  if (langId === 'html' || langId === 'xml') return 'snippet.html';
+  return 'snippet.txt';
+}
+
 function enhanceCodeBlocks(container) {
   container.querySelectorAll('pre').forEach(pre => {
     const code = pre.querySelector('code');
@@ -1054,7 +1073,28 @@ function enhanceCodeBlocks(container) {
       wrapBtn.classList.toggle('copied', wrapped);
     });
 
-    if (lines.length >= 2) actions.appendChild(wrapBtn);
+    const dlFilename = guessCodeFilename(meta.id, rawText);
+    const dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
+    dlBtn.className = 'code-copy-btn code-dl-btn';
+    dlBtn.title = `Télécharger (${dlFilename})`;
+    dlBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>${esc(dlFilename)}</span>`;
+    dlBtn.addEventListener('click', () => {
+      const blob = new Blob([rawText + '\n'], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = dlFilename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    if (lines.length >= 2) {
+      actions.appendChild(wrapBtn);
+      actions.appendChild(dlBtn);
+    }
     actions.appendChild(copyBtn);
     header.appendChild(actions);
     pre.parentNode.insertBefore(wrapper, pre);
@@ -1763,7 +1803,7 @@ function clearArticleObservers() {
   progressBar.style.width = '0%';
 }
 
-function renderArticleView({ post, prev = null, next = null, related = [], isPreview = false }) {
+function renderArticleView({ post, prev = null, next = null, related = [], series = null, isPreview = false }) {
   const s = siteData.settings || {};
   document.title = `${isPreview ? '[Aperçu] ' : ''}${post.meta_title || post.title} — ${s.title || 'BelgiPress'}`;
 
@@ -1822,6 +1862,49 @@ function renderArticleView({ post, prev = null, next = null, related = [], isPre
     ? `<section class="comments-section" id="commentsSection" style="margin-top:36px;padding-top:28px;border-top:1px solid var(--border);"><h2 style="margin:0 0 16px;font-size:19px;">Commentaires</h2><div id="commentsMount"></div></section>`
     : '';
 
+  const seriesTopHtml = series && Array.isArray(series.items) && series.items.length > 0 ? `
+    <div class="series-box">
+      <div class="series-box-head">
+        <div class="series-box-title">
+          <span class="series-pill">Série</span>
+          <a href="/series/${esc(series.slug)}/"><strong>${esc(series.title)}</strong></a>
+        </div>
+        <span class="series-counter">Partie ${series.currentIndex} sur ${series.total}</span>
+      </div>
+      <details class="series-details"${series.items.length <= 6 ? ' open' : ''}>
+        <summary>Voir tous les épisodes de la série (${series.total})</summary>
+        <ol class="series-list">
+          ${series.items.map((it, idx) => {
+            const isCur = it.id === post.id;
+            const num = it.series_order || (idx + 1);
+            return `
+              <li class="${isCur ? 'is-current' : ''}">
+                <span class="series-num">${num}</span>
+                ${isCur ? `<strong>${esc(it.title)}</strong><span class="series-cur-tag">En cours</span>` : `<a href="/${esc(it.slug)}/">${esc(it.title)}</a>`}
+              </li>
+            `;
+          }).join('')}
+        </ol>
+      </details>
+    </div>
+  ` : '';
+
+  const seriesBottomHtml = series && (series.prev || series.next) ? `
+    <div class="series-bottom-nav">
+      <div class="series-bottom-head">
+        <span>Série : <a href="/series/${esc(series.slug)}/"><strong>${esc(series.title)}</strong></a> · Partie ${series.currentIndex}/${series.total}</span>
+      </div>
+      <div class="article-nav" style="margin-top:12px;">
+        <div>
+          ${series.prev ? `<a class="article-nav-card" style="display:block" href="/${esc(series.prev.slug)}/"><small>← Épisode précédent</small><strong>${esc(series.prev.title)}</strong></a>` : ''}
+        </div>
+        <div>
+          ${series.next ? `<a class="article-nav-card" style="display:block;text-align:right" href="/${esc(series.next.slug)}/"><small>Épisode suivant →</small><strong>${esc(series.next.title)}</strong></a>` : ''}
+        </div>
+      </div>
+    </div>
+  ` : '';
+
   const navHtml = (prev || next) ? `
     <div class="article-nav">
       <div>
@@ -1857,7 +1940,9 @@ function renderArticleView({ post, prev = null, next = null, related = [], isPre
               </div>
             </header>
             ${featureImg}
+            ${seriesTopHtml}
             <div class="article-content" id="articleContent">${post.html || ''}</div>
+            ${seriesBottomHtml}
             ${shareHtml}
             ${authorCardHtml}
             ${commentsSectionHtml}
@@ -1933,8 +2018,8 @@ function renderPreview() {
 async function renderPost(slug) {
   clearArticleObservers();
   try {
-    const { post, prev, next, related } = await fetchJson(`/api/public/posts/${encodeURIComponent(slug)}`);
-    renderArticleView({ post, prev, next, related, isPreview: false });
+    const { post, prev, next, related, series } = await fetchJson(`/api/public/posts/${encodeURIComponent(slug)}`);
+    renderArticleView({ post, prev, next, related, series, isPreview: false });
   } catch {
     appEl.innerHTML = `
       <div class="container empty-state">
@@ -2171,6 +2256,53 @@ async function renderAuthorPage(slug) {
   }
 }
 
+async function renderSeriesPage(slug) {
+  clearArticleObservers();
+  appEl.innerHTML = '<div class="container"><div class="loading">Chargement de la série...</div></div>';
+  try {
+    const data = await fetchJson(`/api/public/series/${encodeURIComponent(slug)}`);
+    const ser = data.series;
+    const posts = data.posts || [];
+    const s = siteData.settings || {};
+    document.title = `Série : ${ser.title} — ${s.title || 'BelgiPress'}`;
+    appEl.innerHTML = `
+      <section class="site-hero">
+        <div class="container">
+          <div class="hero-eyebrow">Série d'articles · ${ser.total} partie${ser.total > 1 ? 's' : ''}</div>
+          <h1>${esc(ser.title)}</h1>
+          <p>Suivez ce guide étape par étape dans l'ordre recommandé.</p>
+        </div>
+      </section>
+      <section class="posts-section">
+        <div class="container">
+          <div class="series-page-list">
+            ${posts.map((p, idx) => `
+              <a class="series-page-item" href="/${esc(p.slug)}/">
+                <span class="series-page-num">${p.series_order || (idx + 1)}</span>
+                <div class="series-page-body">
+                  <h3>${esc(p.title)}</h3>
+                  <p class="muted">${esc(p.custom_excerpt || p.excerpt || '')}</p>
+                  <div class="series-page-meta">
+                    <span>${formatDate(p.published_at || p.created_at)}</span>
+                    <span>· ${p.reading_time || 1} min de lecture</span>
+                  </div>
+                </div>
+              </a>
+            `).join('')}
+          </div>
+        </div>
+      </section>
+    `;
+  } catch {
+    appEl.innerHTML = `
+      <div class="container empty-state">
+        <h2>Série introuvable</h2>
+        <p><a href="/" class="btn" style="margin-top:14px;">← Retour à l'accueil</a></p>
+      </div>
+    `;
+  }
+}
+
 async function router({ restoreScroll = false } = {}) {
   pendingScrollRestore = Boolean(restoreScroll);
   mobileNavDrawer.classList.add('hidden');
@@ -2186,6 +2318,8 @@ async function router({ restoreScroll = false } = {}) {
     await renderTagsDirectory();
   } else if (clean.startsWith('/author/')) {
     await renderAuthorPage(decodeURIComponent(clean.slice('/author/'.length)));
+  } else if (clean.startsWith('/series/')) {
+    await renderSeriesPage(decodeURIComponent(clean.slice('/series/'.length)));
   } else if (clean.startsWith('/tag/')) {
     await renderHome({ tag: decodeURIComponent(clean.slice('/tag/'.length)) });
   } else if (clean.startsWith('/post/')) {
