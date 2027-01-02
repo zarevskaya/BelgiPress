@@ -422,8 +422,8 @@
         card.replaceWith(pre);
       });
 
-      // Remove editor-only toolbars, delete buttons & contenteditable attributes
-      clone.querySelectorAll('.gp-card-del, .gp-card-tools').forEach(el => el.remove());
+      // Remove editor-only toolbars, delete buttons, upload placeholders & contenteditable attributes
+      clone.querySelectorAll('.gp-card-del, .gp-card-tools, .gp-upload-progress-card').forEach(el => el.remove());
       clone.querySelectorAll('[contenteditable]').forEach(el => el.removeAttribute('contenteditable'));
       clone.querySelectorAll('.gp-editable-card').forEach(el => el.classList.remove('gp-editable-card'));
 
@@ -508,6 +508,19 @@
           this.onChange();
         });
         tools.appendChild(ratioBtn);
+
+        const posterBtn = document.createElement('button');
+        posterBtn.type = 'button';
+        const vidElInit = el.querySelector('video');
+        posterBtn.className = `gp-card-tool-btn${vidElInit?.getAttribute('poster') ? ' is-active' : ''}`;
+        posterBtn.title = 'Choisir ou capturer une miniature (couverture) pour cette vidéo';
+        posterBtn.textContent = '🖼 Miniature';
+        posterBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this._openVideoPosterModal(el, posterBtn);
+        });
+        tools.appendChild(posterBtn);
       }
 
       if (el.classList.contains('kg-html-card')) {
@@ -1125,18 +1138,23 @@
       if (id === 'mediatheque') {
         if (!this.pickMedia) return;
         this.pickMedia((url) => {
-          const fig = document.createElement('figure');
-          fig.className = 'kg-card kg-image-card';
-          fig.innerHTML = `<img src="${escHtml(url)}" alt="" class="kg-image"><figcaption contenteditable="true" data-placeholder="Ajouter une légende..."></figcaption>`;
-          this._attachCardDelete(fig);
-          this._insertNodeAtBlock(fig, targetBlock);
+          const isVid = /\.(mp4|webm|mov|m4v|ogv)(?:$|\?)/i.test(url);
+          if (isVid) {
+            const fig = this._createVideoCard(url, '');
+            this._insertNodeAtBlock(fig, targetBlock);
+          } else {
+            const fig = document.createElement('figure');
+            fig.className = 'kg-card kg-image-card';
+            fig.innerHTML = `<img src="${escHtml(url)}" alt="" class="kg-image"><figcaption contenteditable="true" data-placeholder="Ajouter une légende..."></figcaption>`;
+            this._attachCardDelete(fig);
+            this._insertNodeAtBlock(fig, targetBlock);
+          }
         });
         return;
       }
 
       if (id === 'video') {
-        this._pendingBlock = targetBlock;
-        this.fileVideo.click();
+        this._openVideoInsertModal(targetBlock);
         return;
       }
 
@@ -1339,20 +1357,283 @@
       }
     }
 
-    async _insertUploadedVideo(file) {
+    _createVideoCard(url, poster = '') {
+      const fig = document.createElement('figure');
+      fig.className = 'kg-card kg-video-card';
+      fig.contentEditable = 'false';
+      const posterAttr = poster ? ` poster="${escHtml(poster)}"` : '';
+      fig.innerHTML = `<video src="${escHtml(url)}"${posterAttr} controls preload="metadata" playsinline></video><figcaption contenteditable="true" data-placeholder="Ajouter une légende..."></figcaption>`;
+      this._attachCardDelete(fig);
+      return fig;
+    }
+
+    _openVideoInsertModal(targetBlock) {
+      let chosenFile = null;
+      let chosenUrl = '';
+      let chosenPoster = '';
+
+      this._openModal('Insérer une vidéo', `
+        <div class="gp-video-dropzone" id="gpVidDrop">
+          <div style="font-size:28px;line-height:1;">🎬</div>
+          <strong id="gpVidFileLabel">Glissez une vidéo MP4 / WebM / MOV ici</strong>
+          <span class="muted" style="font-size:12px;">ou cliquez pour parcourir (jusqu'à 250 Mo)</span>
+          <input type="file" id="gpVidFileInput" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" class="hidden">
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin:12px 0;">
+          <button type="button" class="btn btn-sm" id="gpVidPickLib">Choisir dans la médiathèque</button>
+          <span class="muted" style="font-size:12px;" id="gpVidLibHint"></span>
+        </div>
+        <div class="form-group" style="margin-top:8px;">
+          <label>Couverture / miniature (optionnel)</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <label class="btn btn-sm" style="cursor:pointer;">
+              Téléverser une image
+              <input type="file" id="gpVidPosterFile" accept="image/*" class="hidden">
+            </label>
+            <button type="button" class="btn btn-sm" id="gpVidPosterLib">Médiathèque</button>
+            <button type="button" class="btn btn-sm hidden" id="gpVidPosterClear">Retirer</button>
+          </div>
+          <div id="gpVidPosterPreview" class="gp-poster-preview hidden" style="margin-top:8px;"></div>
+        </div>
+      `, async () => {
+        if (!chosenFile && !chosenUrl) {
+          this.onToast('Sélectionnez une vidéo à téléverser ou depuis la médiathèque.', 'error');
+          return false;
+        }
+        if (chosenUrl) {
+          const fig = this._createVideoCard(chosenUrl, chosenPoster);
+          this._insertNodeAtBlock(fig, targetBlock);
+          this.onToast('Vidéo insérée.');
+          return true;
+        }
+        // Close modal and upload with inline live progress bar in the editor
+        const fileToUpload = chosenFile;
+        const posterToUse = chosenPoster;
+        setTimeout(() => this._insertUploadedVideo(fileToUpload, targetBlock, posterToUse), 0);
+        return true;
+      });
+
+      const drop = document.getElementById('gpVidDrop');
+      const fileInput = document.getElementById('gpVidFileInput');
+      const fileLabel = document.getElementById('gpVidFileLabel');
+      const libHint = document.getElementById('gpVidLibHint');
+      const posterFile = document.getElementById('gpVidPosterFile');
+      const posterLib = document.getElementById('gpVidPosterLib');
+      const posterClear = document.getElementById('gpVidPosterClear');
+      const posterPreview = document.getElementById('gpVidPosterPreview');
+
+      const setPoster = (url) => {
+        chosenPoster = url || '';
+        if (chosenPoster) {
+          posterPreview.innerHTML = `<img src="${escHtml(chosenPoster)}" alt="Miniature">`;
+          posterPreview.classList.remove('hidden');
+          posterClear.classList.remove('hidden');
+        } else {
+          posterPreview.innerHTML = '';
+          posterPreview.classList.add('hidden');
+          posterClear.classList.add('hidden');
+        }
+      };
+
+      const selectLocalVideo = (file) => {
+        if (!file) return;
+        chosenFile = file;
+        chosenUrl = '';
+        const mb = (file.size / (1024 * 1024)).toFixed(1);
+        fileLabel.textContent = `${file.name} (${mb} Mo)`;
+        drop.classList.add('has-file');
+        libHint.textContent = '';
+      };
+
+      drop.addEventListener('click', () => fileInput.click());
+      drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('is-dragover'); });
+      drop.addEventListener('dragleave', () => drop.classList.remove('is-dragover'));
+      drop.addEventListener('drop', (e) => {
+        e.preventDefault();
+        drop.classList.remove('is-dragover');
+        const f = e.dataTransfer?.files?.[0];
+        if (f) selectLocalVideo(f);
+      });
+      fileInput.addEventListener('change', () => {
+        if (fileInput.files?.[0]) selectLocalVideo(fileInput.files[0]);
+      });
+
+      document.getElementById('gpVidPickLib')?.addEventListener('click', () => {
+        if (!this.pickMedia) return;
+        this.pickMedia((url) => {
+          if (!/\.(mp4|webm|mov|m4v|ogv)(?:$|\?)/i.test(url)) {
+            this.onToast('Ce fichier n\'est pas une vidéo (MP4/WebM/MOV).', 'error');
+            return;
+          }
+          chosenUrl = url;
+          chosenFile = null;
+          drop.classList.remove('has-file');
+          fileLabel.textContent = 'Vidéo sélectionnée depuis la médiathèque';
+          libHint.textContent = url.split('/').pop();
+        });
+      });
+
+      posterFile?.addEventListener('change', async () => {
+        const img = posterFile.files?.[0];
+        if (!img || !this.uploadImage) return;
+        try {
+          this.onToast('Téléversement de la miniature...');
+          const url = await this.uploadImage(img);
+          setPoster(url);
+          this.onToast('Miniature prête.');
+        } catch (err) {
+          this.onToast(err.message || 'Erreur miniature', 'error');
+        }
+      });
+
+      posterLib?.addEventListener('click', () => {
+        if (!this.pickMedia) return;
+        this.pickMedia((url) => setPoster(url));
+      });
+      posterClear?.addEventListener('click', () => setPoster(''));
+    }
+
+    _openVideoPosterModal(figEl, posterBtn) {
+      const videoEl = figEl.querySelector('video');
+      if (!videoEl) return;
+      let nextPoster = videoEl.getAttribute('poster') || '';
+
+      this._openModal('Miniature de la vidéo', `
+        <div id="gpPosterEditPreview" class="gp-poster-preview ${nextPoster ? '' : 'hidden'}" style="margin-bottom:12px;">
+          ${nextPoster ? `<img src="${escHtml(nextPoster)}" alt="Miniature actuelle">` : ''}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <label class="btn btn-sm" style="cursor:pointer;">
+            Téléverser une image
+            <input type="file" id="gpPosterUpInput" accept="image/*" class="hidden">
+          </label>
+          <button type="button" class="btn btn-sm" id="gpPosterPickBtn">Médiathèque</button>
+          <button type="button" class="btn btn-sm" id="gpPosterCaptureBtn">Capturer l'image actuelle</button>
+          <button type="button" class="btn btn-sm btn-danger ${nextPoster ? '' : 'hidden'}" id="gpPosterRemBtn">Retirer</button>
+        </div>
+        <p class="muted" style="font-size:12px;margin:0;">Astuce : mets la vidéo en pause sur la scène voulue dans l'éditeur, puis clique sur <strong>Capturer l'image actuelle</strong>.</p>
+      `, () => {
+        if (nextPoster) {
+          videoEl.setAttribute('poster', nextPoster);
+          posterBtn.classList.add('is-active');
+        } else {
+          videoEl.removeAttribute('poster');
+          posterBtn.classList.remove('is-active');
+        }
+        this.onChange();
+        this.onToast(nextPoster ? 'Miniature appliquée.' : 'Miniature retirée.');
+      });
+
+      const prevEl = document.getElementById('gpPosterEditPreview');
+      const remBtn = document.getElementById('gpPosterRemBtn');
+      const refresh = (url) => {
+        nextPoster = url || '';
+        if (nextPoster) {
+          prevEl.innerHTML = `<img src="${escHtml(nextPoster)}" alt="Miniature">`;
+          prevEl.classList.remove('hidden');
+          remBtn.classList.remove('hidden');
+        } else {
+          prevEl.innerHTML = '';
+          prevEl.classList.add('hidden');
+          remBtn.classList.add('hidden');
+        }
+      };
+
+      document.getElementById('gpPosterUpInput')?.addEventListener('change', async (e) => {
+        const f = e.target.files?.[0];
+        if (!f || !this.uploadImage) return;
+        try {
+          this.onToast('Téléversement de la miniature...');
+          const url = await this.uploadImage(f);
+          refresh(url);
+          this.onToast('Miniature chargée.');
+        } catch (err) {
+          this.onToast(err.message || 'Erreur téléversement', 'error');
+        }
+      });
+
+      document.getElementById('gpPosterPickBtn')?.addEventListener('click', () => {
+        if (!this.pickMedia) return;
+        this.pickMedia((url) => refresh(url));
+      });
+
+      document.getElementById('gpPosterCaptureBtn')?.addEventListener('click', async () => {
+        if (!videoEl.videoWidth || !videoEl.videoHeight) {
+          this.onToast('Lancez la lecture une fraction de seconde pour charger la vidéo avant de capturer.', 'error');
+          return;
+        }
+        try {
+          const canvas = document.createElement('canvas');
+          const scale = Math.min(1, 1280 / videoEl.videoWidth);
+          canvas.width = Math.round(videoEl.videoWidth * scale);
+          canvas.height = Math.round(videoEl.videoHeight * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+          const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.88));
+          if (!blob) throw new Error('Impossible de capturer la trame vidéo.');
+          const file = new File([blob], `video-poster-${Date.now()}.jpg`, { type: 'image/jpeg' });
+          this.onToast('Enregistrement de la capture...');
+          const url = await this.uploadImage(file);
+          refresh(url);
+          this.onToast('Image capturée ! Cliquez sur Insérer pour valider.');
+        } catch (err) {
+          this.onToast(err.message || 'Capture impossible.', 'error');
+        }
+      });
+
+      remBtn?.addEventListener('click', () => refresh(''));
+    }
+
+    async _insertUploadedVideo(file, targetBlock = null, poster = '') {
       if (!this.uploadFile) return;
+      const totalMb = (file.size / (1024 * 1024)).toFixed(1);
+      const card = document.createElement('div');
+      card.className = 'gp-upload-progress-card';
+      card.contentEditable = 'false';
+      card.innerHTML = `
+        <div class="gp-upload-head">
+          <strong class="gp-upload-name">🎬 ${escHtml(file.name)}</strong>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="gp-upload-stat">0% · 0.0 / ${totalMb} Mo</span>
+            <button type="button" class="btn btn-sm gp-upload-cancel">Annuler</button>
+          </div>
+        </div>
+        <div class="gp-upload-bar-track"><div class="gp-upload-bar-fill" style="width:0%;"></div></div>
+      `;
+
+      const block = targetBlock || this._pendingBlock || this._getCurrentBlock();
+      this._pendingBlock = null;
+      this._insertNodeAtBlock(card, block);
+
+      const statEl = card.querySelector('.gp-upload-stat');
+      const fillEl = card.querySelector('.gp-upload-bar-fill');
+      const cancelBtn = card.querySelector('.gp-upload-cancel');
+      let abortFn = null;
+      cancelBtn.addEventListener('click', () => {
+        if (abortFn) abortFn();
+      });
+
       try {
-        this.onToast('Téléversement de la vidéo...');
-        const url = await this.uploadFile(file);
-        const fig = document.createElement('figure');
-        fig.className = 'kg-card kg-video-card';
-        fig.contentEditable = 'false';
-        fig.innerHTML = `<video src="${escHtml(url)}" controls preload="metadata" playsinline></video><figcaption contenteditable="true" data-placeholder="Ajouter une légende..."></figcaption>`;
-        this._attachCardDelete(fig);
-        this._insertNodeAtBlock(fig, this._pendingBlock || this._getCurrentBlock());
-        this._pendingBlock = null;
-        this.onToast('Vidéo insérée.');
+        const url = await this.uploadFile(
+          file,
+          ({ loaded, total, percent }) => {
+            const loadedMb = (loaded / (1024 * 1024)).toFixed(1);
+            const tMb = (total / (1024 * 1024)).toFixed(1);
+            fillEl.style.width = `${percent}%`;
+            statEl.textContent = percent >= 100
+              ? `Traitement serveur… (${tMb} Mo)`
+              : `${percent}% · ${loadedMb} / ${tMb} Mo`;
+          },
+          (fn) => { abortFn = fn; }
+        );
+        const fig = this._createVideoCard(url, poster);
+        card.replaceWith(fig);
+        this._focusAfterNode(fig);
+        this.onChange();
+        this.onToast('Vidéo téléversée et insérée.');
       } catch (err) {
+        card.remove();
+        this.onChange();
         this.onToast(err.message || 'Erreur lors de l\'upload vidéo', 'error');
       }
     }

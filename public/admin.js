@@ -998,6 +998,40 @@ async function renderEditor(main, opts = {}) {
     return res.url;
   }
 
+  function uploadMediaWithProgress(file, onProgress, onAbortRef) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const fd = new FormData();
+      fd.append('file', file);
+      xhr.open('POST', '/api/admin/media/upload', true);
+      xhr.withCredentials = true;
+      if (typeof onAbortRef === 'function') {
+        onAbortRef(() => xhr.abort());
+      }
+      xhr.upload.addEventListener('progress', (e) => {
+        if (typeof onProgress === 'function' && e.lengthComputable) {
+          onProgress({
+            loaded: e.loaded,
+            total: e.total,
+            percent: Math.min(100, Math.round((e.loaded / e.total) * 100))
+          });
+        }
+      });
+      xhr.addEventListener('load', () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300 && data.url) {
+          resolve(data.url);
+        } else {
+          reject(new Error(data.error || `Erreur serveur (${xhr.status})`));
+        }
+      });
+      xhr.addEventListener('error', () => reject(new Error('Erreur réseau lors du téléversement.')));
+      xhr.addEventListener('abort', () => reject(new Error('Téléversement annulé.')));
+      xhr.send(fd);
+    });
+  }
+
   function updateCoverPreview(url) {
     document.getElementById('edFeatureImg').value = url || '';
     const zone = document.getElementById('edCoverZone');
@@ -1122,7 +1156,7 @@ async function renderEditor(main, opts = {}) {
   activeEditor = new window.BelgiPressEditor(document.getElementById('visualEditorHost'), {
     initialHtml: post.html || '',
     uploadImage: uploadImageFile,
-    uploadFile: uploadImageFile,
+    uploadFile: uploadMediaWithProgress,
     pickMedia: openMediaPicker,
     fetchBookmark: async (url) => api('/api/admin/bookmark-meta', { method: 'POST', body: JSON.stringify({ url }) }),
     onChange: updateStats,

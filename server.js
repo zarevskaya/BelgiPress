@@ -227,7 +227,7 @@ const mediaStorage = multer.diskStorage({
 
 const mediaUpload = multer({
   storage: mediaStorage,
-  limits: { fileSize: 100 * 1024 * 1024 },
+  limits: { fileSize: 250 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
     const mime = String(file.mimetype || '').toLowerCase();
@@ -1489,7 +1489,17 @@ app.get('/api/admin/media', requireAuth, (req, res) => {
   });
 });
 
-app.post('/api/admin/media/upload', requireAuth, mediaUpload.single('file'), async (req, res) => {
+app.post('/api/admin/media/upload', requireAuth, (req, res, next) => {
+  mediaUpload.single('file')(req, res, (err) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({ error: 'Fichier trop volumineux (limite : 250 Mo).' });
+      }
+      return res.status(err.status || 400).json({ error: err.message || 'Erreur lors du téléversement.' });
+    }
+    next();
+  });
+}, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Aucun fichier envoyé.' });
   let finalPath = req.file.path;
   let finalFilename = req.file.filename;
