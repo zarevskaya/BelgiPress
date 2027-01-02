@@ -114,10 +114,29 @@ function initDb() {
       created_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS post_revisions (
+      id TEXT PRIMARY KEY,
+      post_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      html TEXT DEFAULT '',
+      custom_excerpt TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE
+    );
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS posts_fts USING fts5(
+      post_id UNINDEXED,
+      title,
+      excerpt,
+      body,
+      tokenize = 'unicode61 remove_diacritics 2'
+    );
+
     CREATE INDEX IF NOT EXISTS idx_posts_status_type ON posts(status, type, published_at DESC);
     CREATE INDEX IF NOT EXISTS idx_posts_slug ON posts(slug);
     CREATE INDEX IF NOT EXISTS idx_tags_slug ON tags(slug);
     CREATE INDEX IF NOT EXISTS idx_redirects_from ON redirects(from_path);
+    CREATE INDEX IF NOT EXISTS idx_revisions_post ON post_revisions(post_id, created_at DESC);
   `);
 
   // Safe migration: add accent_color to existing tags table if missing
@@ -175,6 +194,14 @@ function initDb() {
     navigation: JSON.stringify([
       { label: 'Accueil', url: '/' }
     ]),
+    footer_links: JSON.stringify([
+      { label: 'Accueil', url: '/' },
+      { label: 'Tous les tags', url: '/tag/' },
+      { label: 'Flux RSS', url: '/rss.xml' }
+    ]),
+    footer_text: '',
+    comments_provider: 'none',
+    comments_config: '{}',
     codeinjection_head: '',
     codeinjection_foot: ''
   };
@@ -218,7 +245,60 @@ function getAllSettings() {
   } catch {
     obj.navigation = [];
   }
+  try {
+    obj.footer_links = JSON.parse(obj.footer_links || '[]');
+  } catch {
+    obj.footer_links = [];
+  }
+  try {
+    obj.comments_config = JSON.parse(obj.comments_config || '{}');
+  } catch {
+    obj.comments_config = {};
+  }
   return obj;
+}
+
+function stripHtmlPlain(html) {
+  if (!html) return '';
+  return String(html)
+    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function syncPostFts(post) {
+  if (!post || !post.id) return;
+  try {
+    db.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(post.id);
+    db.prepare('INSERT INTO posts_fts (post_id, title, excerpt, body) VALUES (?, ?, ?, ?)')
+      .run(post.id, String(post.title || ''), String(post.custom_excerpt || ''), stripHtmlPlain(post.html || ''));
+  } catch {}
+}
+
+function deletePostFts(postId) {
+  try { db.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(postId); } catch {}
+}
+
+function rebuildAllFts() {
+  try {
+    const rows = db.prepare('SELECT id, title, custom_excerpt, html FROM posts').all();
+    const tx = db.transaction((list) => {
+      db.prepare('DELETE FROM posts_fts').run();
+      const ins = db.prepare('INSERT INTO posts_fts (post_id, title, excerpt, body) VALUES (?, ?, ?, ?)');
+      for (const p of list) {
+        ins.run(p.id, String(p.title || ''), String(p.custom_excerpt || ''), stripHtmlPlain(p.html || ''));
+      }
+    });
+    tx(rows);
+  } catch {}
 }
 
 function updateSettings(updates) {
@@ -311,6 +391,13 @@ function stripHtmlExcerpt(html, maxLen = 220) {
 
 initDb();
 
+// Ensure FTS5 index is synchronized on startup
+try {
+  const pc = db.prepare('SELECT COUNT(*) as c FROM posts').get().c;
+  const fc = db.prepare('SELECT COUNT(*) as c FROM posts_fts').get().c;
+  if (pc !== fc) rebuildAllFts();
+} catch {}
+
 module.exports = {
   db,
   DB_PATH,
@@ -320,5 +407,8 @@ module.exports = {
   computeReadingTime,
   slugify,
   enrichPosts,
-  stripHtmlExcerpt
+  stripHtmlExcerpt,
+  syncPostFts,
+  deletePostFts,
+  rebuildAllFts
 };

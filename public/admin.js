@@ -256,6 +256,7 @@ function renderShell() {
         <button class="admin-nav-btn" data-nav="posts">Articles</button>
         <button class="admin-nav-btn" data-nav="pages">Pages</button>
         <button class="admin-nav-btn" data-nav="tags">Tags</button>
+        <button class="admin-nav-btn" data-nav="authors">Auteurs</button>
         <button class="admin-nav-btn" data-nav="media">Médias</button>
         <button class="admin-nav-btn" data-nav="redirects">Redirections</button>
         <button class="admin-nav-btn" data-nav="import">Import / Export & Backup</button>
@@ -321,6 +322,7 @@ async function navigate(view, param = null, { restoreScroll = false } = {}) {
     else if (view === 'pages') await renderPostsList(main, 'page');
     else if (view === 'editor') await renderEditor(main, param || {});
     else if (view === 'tags') await renderTags(main);
+    else if (view === 'authors') await renderAuthors(main);
     else if (view === 'media') await renderMedia(main);
     else if (view === 'redirects') await renderRedirects(main);
     else if (view === 'import') await renderImportGhost(main);
@@ -458,9 +460,22 @@ async function renderPostsList(main, type) {
           ${type === 'post' ? '<option value="views_desc">Tri : Plus vus</option>' : ''}
         </select>
       </div>
+      <div id="bulkBar" class="hidden" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;margin-bottom:14px;border-radius:var(--radius-sm);background:var(--bg-elevated);border:1px solid var(--border-strong);">
+        <strong id="bulkCount" style="font-size:13px;margin-right:4px;">0 sélectionné(s)</strong>
+        <button type="button" class="btn btn-sm" data-bulk="publish">Publier</button>
+        <button type="button" class="btn btn-sm" data-bulk="draft">Passer en brouillon</button>
+        ${type === 'post' && listTags.length ? `
+          <select id="bulkTagSelect" class="select" style="max-width:165px;padding:4px 8px;font-size:12.5px;">
+            <option value="">+ Tag...</option>
+            ${listTags.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}
+          </select>
+          <button type="button" class="btn btn-sm" data-bulk="add_tag">Appliquer tag</button>
+        ` : ''}
+        <button type="button" class="btn btn-danger btn-sm" data-bulk="delete">Supprimer</button>
+      </div>
       <div class="table-wrap">
         <table class="table">
-          <thead><tr>${type === 'post' ? '<th style="width:42px;text-align:center;" title="Mettre en avant (Carrousel)">★</th>' : ''}<th>Titre</th><th>Statut</th><th>Tags</th><th>Date</th><th style="text-align:right;">Actions</th></tr></thead>
+          <thead><tr><th style="width:34px;"><input type="checkbox" id="bulkSelectAll" title="Tout sélectionner"></th>${type === 'post' ? '<th style="width:42px;text-align:center;" title="Mettre en avant (Carrousel)">★</th>' : ''}<th>Titre</th><th>Statut</th><th>Tags</th><th>Date</th><th style="text-align:right;">Actions</th></tr></thead>
           <tbody id="postsTbody"></tbody>
         </table>
       </div>
@@ -468,6 +483,45 @@ async function renderPostsList(main, type) {
   `;
 
   document.getElementById('newItemBtn').onclick = () => navigate('editor', { type });
+  const selectedIds = new Set();
+  const bulkBar = document.getElementById('bulkBar');
+  const bulkCountEl = document.getElementById('bulkCount');
+  const updateBulkBar = () => {
+    const n = selectedIds.size;
+    bulkBar.classList.toggle('hidden', n === 0);
+    bulkCountEl.textContent = `${n} sélectionné${n > 1 ? 's' : ''}`;
+  };
+
+  bulkBar.querySelectorAll('[data-bulk]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const action = btn.dataset.bulk;
+      const ids = Array.from(selectedIds);
+      if (!ids.length) return;
+      const tagId = document.getElementById('bulkTagSelect')?.value || '';
+      if (action === 'add_tag' && !tagId) return showToast('Choisissez un tag à appliquer.', 'error');
+      if (action === 'delete' && !confirm(`Supprimer définitivement ${ids.length} élément(s) ?`)) return;
+      try {
+        const res = await api('/api/admin/posts/bulk', {
+          method: 'POST',
+          body: JSON.stringify({ action, ids, tagId })
+        });
+        showToast(`Action appliquée (${res.affected} élément(s)).`);
+        renderPostsList(main, type);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  document.getElementById('bulkSelectAll').addEventListener('change', (e) => {
+    const checked = e.target.checked;
+    document.querySelectorAll('.bulk-row-check').forEach(cb => {
+      cb.checked = checked;
+      if (checked) selectedIds.add(cb.value);
+      else selectedIds.delete(cb.value);
+    });
+    updateBulkBar();
+  });
 
   function renderRows() {
     const q = document.getElementById('filterQ').value.toLowerCase().trim();
@@ -498,11 +552,12 @@ async function renderPostsList(main, type) {
 
     const tbody = document.getElementById('postsTbody');
     if (!filtered.length) {
-      tbody.innerHTML = `<tr><td colspan="${type === 'post' ? 6 : 5}" class="muted" style="text-align:center;padding:28px;">Aucun élément trouvé.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="${type === 'post' ? 7 : 6}" class="muted" style="text-align:center;padding:28px;">Aucun élément trouvé.</td></tr>`;
       return;
     }
     tbody.innerHTML = filtered.map(p => `
       <tr>
+        <td><input type="checkbox" class="bulk-row-check" value="${esc(p.id)}" ${selectedIds.has(p.id) ? 'checked' : ''}></td>
         ${type === 'post' ? `
           <td style="text-align:center;">
             <button type="button" class="star-btn ${p.featured ? 'is-featured' : ''}" data-toggle-feat="${esc(p.id)}" title="${p.featured ? 'Retirer de la une (Carrousel)' : 'Mettre à la une (Carrousel)'}">
@@ -525,6 +580,14 @@ async function renderPostsList(main, type) {
         </td>
       </tr>
     `).join('');
+
+    tbody.querySelectorAll('.bulk-row-check').forEach(cb => {
+      cb.addEventListener('change', () => {
+        if (cb.checked) selectedIds.add(cb.value);
+        else selectedIds.delete(cb.value);
+        updateBulkBar();
+      });
+    });
 
     tbody.querySelectorAll('[data-toggle-feat]').forEach(btn => {
       btn.onclick = async () => {
@@ -762,6 +825,16 @@ async function renderEditor(main, opts = {}) {
           </div>
 
           ${post.status === 'published' && post.slug ? `<a href="/${esc(post.slug)}/" target="_blank" class="btn btn-sm" style="width:100%;">Voir l'article en ligne ↗</a>` : ''}
+
+          ${post.id ? `
+            <div style="padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="font-size:13.5px;">Historique des révisions</strong>
+                <button type="button" class="btn btn-ghost btn-sm" id="loadRevsBtn">Charger</button>
+              </div>
+              <div id="revisionsList" class="muted" style="font-size:12.5px;">Cliquez sur « Charger » pour voir les 10 dernières versions enregistrées.</div>
+            </div>
+          ` : ''}
         </div>
       </aside>
     </div>
@@ -1054,6 +1127,47 @@ async function renderEditor(main, opts = {}) {
     }
   };
 
+  document.getElementById('loadRevsBtn')?.addEventListener('click', async () => {
+    const box = document.getElementById('revisionsList');
+    if (!box || !post.id) return;
+    box.innerHTML = 'Chargement...';
+    try {
+      const { revisions } = await api(`/api/admin/posts/${post.id}/revisions`);
+      if (!revisions.length) {
+        box.innerHTML = '<span class="muted">Aucune révision antérieure pour cet article.</span>';
+        return;
+      }
+      box.innerHTML = revisions.map(r => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);">
+          <div style="min-width:0;">
+            <div style="font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.title)}</div>
+            <div class="muted" style="font-size:11px;">${new Date(r.created_at).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
+          </div>
+          <button type="button" class="btn btn-sm" data-restore-rev="${esc(r.id)}">Restaurer</button>
+        </div>
+      `).join('');
+      box.querySelectorAll('[data-restore-rev]').forEach(btn => {
+        btn.onclick = async () => {
+          if (!confirm('Restaurer cette version ? La version actuelle sera sauvegardée dans l\'historique.')) return;
+          try {
+            const res = await api(`/api/admin/posts/${post.id}/revisions/${btn.dataset.restoreRev}/restore`, { method: 'POST' });
+            post = res.post;
+            document.getElementById('edTitle').value = post.title || '';
+            document.getElementById('edExcerpt').value = post.custom_excerpt || '';
+            activeEditor.setHtml(post.html || '');
+            document.getElementById('edHtml').value = post.html || '';
+            clearDirty();
+            showToast('Révision restaurée !');
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        };
+      });
+    } catch (err) {
+      box.innerHTML = `<span style="color:var(--danger);">${esc(err.message)}</span>`;
+    }
+  });
+
   document.getElementById('saveDraftBtn').onclick = () => save(null);
   document.getElementById('publishBtn').onclick = () => save('published');
 
@@ -1168,6 +1282,106 @@ async function renderTags(main) {
   });
 }
 
+// ==================== AUTHORS ====================
+
+async function renderAuthors(main) {
+  const { authors } = await api('/api/admin/authors');
+  main.innerHTML = `
+    <div class="admin-topbar">
+      <h1>Auteurs (${authors.length})</h1>
+    </div>
+
+    <div class="form-grid" style="max-width:860px;">
+      ${authors.map(a => `
+        <form class="card form-grid author-edit-form" data-author-id="${esc(a.id)}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:12px;">
+              ${a.profile_image
+                ? `<img src="${esc(a.profile_image)}" alt="${esc(a.name)}" style="width:42px;height:42px;border-radius:999px;object-fit:cover;border:1px solid var(--border-strong);">`
+                : `<div class="author-bio-avatar" style="width:42px;height:42px;font-size:16px;">${esc((a.name || 'A')[0].toUpperCase())}</div>`}
+              <div>
+                <strong>${esc(a.name)}</strong>
+                <div class="muted" style="font-size:12.5px;">${esc(a.email)} · ${a.post_count || 0} article(s)</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <span class="badge badge-neutral">${esc(a.role || 'author')}</span>
+              <a href="/author/${esc(a.slug)}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Page publique ↗</a>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Nom affiché</label>
+              <input type="text" class="input" name="name" value="${esc(a.name)}" required>
+            </div>
+            <div class="form-group">
+              <label>Slug (/author/slug/)</label>
+              <input type="text" class="input" name="slug" value="${esc(a.slug)}" required>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Site web (optionnel)</label>
+              <input type="url" class="input" name="website" value="${esc(a.website || '')}" placeholder="https://...">
+            </div>
+            <div class="form-group">
+              <label>Avatar (URL)</label>
+              <div style="display:flex;gap:6px;">
+                <input type="text" class="input" name="profile_image" value="${esc(a.profile_image || '')}" placeholder="/content/images/..." style="flex:1;">
+                <button type="button" class="btn btn-sm author-pick-avatar">Médiathèque</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Biographie</label>
+            <textarea class="textarea" name="bio" style="min-height:66px;" placeholder="Présentation courte de l'auteur...">${esc(a.bio || '')}</textarea>
+          </div>
+
+          <div>
+            <button type="submit" class="btn btn-primary btn-sm">Enregistrer le profil</button>
+          </div>
+        </form>
+      `).join('')}
+    </div>
+  `;
+
+  main.querySelectorAll('.author-pick-avatar').forEach(btn => {
+    btn.onclick = () => {
+      const form = btn.closest('form');
+      openMediaPicker((url) => {
+        form.querySelector('input[name="profile_image"]').value = url;
+        showToast('Avatar sélectionné.');
+      });
+    };
+  });
+
+  main.querySelectorAll('.author-edit-form').forEach(form => {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = form.dataset.authorId;
+      try {
+        await api(`/api/admin/authors/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: form.querySelector('input[name="name"]').value,
+            slug: form.querySelector('input[name="slug"]').value,
+            website: form.querySelector('input[name="website"]').value,
+            profile_image: form.querySelector('input[name="profile_image"]').value,
+            bio: form.querySelector('textarea[name="bio"]').value
+          })
+        });
+        showToast('Profil auteur mis à jour.');
+        renderAuthors(main);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+}
+
 // ==================== MEDIA ====================
 
 async function renderMedia(main, state = { q: '', page: 1 }) {
@@ -1179,13 +1393,16 @@ async function renderMedia(main, state = { q: '', page: 1 }) {
     <div class="admin-topbar">
       <h1>Médias (${pag.total})</h1>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <input type="search" id="mediaSearchInput" class="input" style="width:240px;" placeholder="Rechercher un média..." value="${esc(state.q || '')}">
+        <input type="search" id="mediaSearchInput" class="input" style="width:220px;" placeholder="Rechercher un média..." value="${esc(state.q || '')}">
+        <button type="button" class="btn" id="scanOrphansBtn">Nettoyer les orphelins</button>
         <label class="btn btn-primary" style="cursor:pointer;">
-          + Téléverser une image
-          <input type="file" id="mediaUploadInput" accept="image/*" class="hidden">
+          + Téléverser
+          <input type="file" id="mediaUploadInput" accept="image/*,video/mp4,video/webm,.pdf,.zip,.yml,.yaml,.txt" class="hidden">
         </label>
       </div>
     </div>
+
+    <div id="orphanPanel" class="card hidden" style="margin-bottom:18px;"></div>
 
     <div class="card">
       ${media.length ? `
@@ -1220,6 +1437,65 @@ async function renderMedia(main, state = { q: '', page: 1 }) {
   document.getElementById('mediaSearchInput').addEventListener('input', (e) => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => renderMedia(main, { q: e.target.value, page: 1 }), 250);
+  });
+
+  document.getElementById('scanOrphansBtn').addEventListener('click', async () => {
+    const panel = document.getElementById('orphanPanel');
+    panel.classList.remove('hidden');
+    panel.innerHTML = '<p class="muted" style="margin:0;">Analyse du dossier <code>uploads/</code> en cours...</p>';
+    try {
+      const data = await api('/api/admin/media/orphans');
+      const mb = (data.totalBytes / (1024 * 1024)).toFixed(2);
+      if (!data.orphanCount) {
+        panel.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;"><span><strong>Aucun média orphelin détecté</strong> (${data.totalScanned} fichiers scannés).</span><button type="button" class="btn btn-ghost btn-sm" id="closeOrphanBtn">×</button></div>`;
+        document.getElementById('closeOrphanBtn').onclick = () => panel.classList.add('hidden');
+        return;
+      }
+      panel.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+          <div>
+            <strong>${data.orphanCount} fichier(s) orphelin(s) détecté(s)</strong>
+            <span class="muted" style="font-size:13px;"> · ${mb} Mo récupérables sur ${data.totalScanned} fichiers scannés</span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="btn btn-sm" id="orphanSelAll">Tout cocher</button>
+            <button type="button" class="btn btn-danger btn-sm" id="orphanDelSelected">Supprimer la sélection</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="closeOrphanBtn">×</button>
+          </div>
+        </div>
+        <div style="max-height:260px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px;">
+          ${data.orphans.map(o => `
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 6px;border-bottom:1px solid var(--border);font-size:12.5px;cursor:pointer;">
+              <span style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <input type="checkbox" class="orphan-check" value="${esc(o.path)}">
+                <code style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(o.path)}</code>
+              </span>
+              <span class="muted" style="flex-shrink:0;">${(o.size / 1024).toFixed(1)} Ko</span>
+            </label>
+          `).join('')}
+        </div>
+      `;
+      document.getElementById('closeOrphanBtn').onclick = () => panel.classList.add('hidden');
+      document.getElementById('orphanSelAll').onclick = () => {
+        const boxes = Array.from(panel.querySelectorAll('.orphan-check'));
+        const allChecked = boxes.every(b => b.checked);
+        boxes.forEach(b => { b.checked = !allChecked; });
+      };
+      document.getElementById('orphanDelSelected').onclick = async () => {
+        const paths = Array.from(panel.querySelectorAll('.orphan-check:checked')).map(b => b.value);
+        if (!paths.length) return showToast('Cochez au moins un fichier.', 'error');
+        if (!confirm(`Supprimer définitivement ${paths.length} fichier(s) orphelin(s) du disque ?`)) return;
+        const delRes = await api('/api/admin/media/orphans/cleanup', {
+          method: 'POST',
+          body: JSON.stringify({ paths })
+        });
+        const freedMb = (delRes.freedBytes / (1024 * 1024)).toFixed(2);
+        showToast(`${delRes.deletedCount} fichier(s) supprimé(s) (${freedMb} Mo libérés).`);
+        document.getElementById('scanOrphansBtn').click();
+      };
+    } catch (err) {
+      panel.innerHTML = `<p style="color:var(--danger);margin:0;">${esc(err.message)}</p>`;
+    }
   });
   document.getElementById('mediaPrevBtn')?.addEventListener('click', () => renderMedia(main, { q: state.q, page: Math.max(1, pag.page - 1) }));
   document.getElementById('mediaNextBtn')?.addEventListener('click', () => renderMedia(main, { q: state.q, page: Math.min(pag.pages, pag.page + 1) }));
@@ -1999,6 +2275,44 @@ async function renderSettings(main) {
         </div>
       </div>
 
+      <div class="card form-grid" id="footerSettingsCard">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h2 style="margin:0;font-size:17px;">Pied de page (Footer)</h2>
+            <p class="muted" style="margin:4px 0 0;font-size:13.5px;">Personnalisez les liens de navigation du pied de page et la ligne de copyright / mentions légales.</p>
+          </div>
+          <button type="button" class="btn btn-sm" id="addFooterLinkBtn">+ Ajouter un lien</button>
+        </div>
+        <div id="footerLinksEditor" class="form-grid" style="gap:8px;"></div>
+        <div class="form-group">
+          <label for="footerTextInput">Texte de bas de page (copyright / mentions)</label>
+          <input type="text" id="footerTextInput" class="input" value="${esc(settings.footer_text || '')}" placeholder="© 2027 Mon Blog · Propulsé par BelgiPress">
+        </div>
+        <div>
+          <button type="button" class="btn btn-primary" id="saveFooterBtn">Enregistrer le pied de page</button>
+        </div>
+      </div>
+
+      <form id="commentsSettingsForm" class="card form-grid">
+        <div>
+          <h2 style="margin:0;font-size:17px;">Commentaires (optionnel)</h2>
+          <p class="muted" style="margin:4px 0 0;font-size:13.5px;">Intégrez en 1 clic un système de commentaires externe respectueux de la vie privée (zéro script chargé si désactivé).</p>
+        </div>
+        <div class="form-group" style="max-width:340px;">
+          <label for="commentsProvider">Fournisseur</label>
+          <select id="commentsProvider" class="select">
+            <option value="none" ${(settings.comments_provider || 'none') === 'none' ? 'selected' : ''}>Désactivé (aucun script)</option>
+            <option value="giscus" ${settings.comments_provider === 'giscus' ? 'selected' : ''}>Giscus (GitHub Discussions)</option>
+            <option value="cusdis" ${settings.comments_provider === 'cusdis' ? 'selected' : ''}>Cusdis (Auto-hébergé / léger)</option>
+            <option value="remark42" ${settings.comments_provider === 'remark42' ? 'selected' : ''}>Remark42 (Auto-hébergé)</option>
+          </select>
+        </div>
+        <div id="commentsConfigFields" class="form-grid"></div>
+        <div>
+          <button type="submit" class="btn btn-primary">Enregistrer les commentaires</button>
+        </div>
+      </form>
+
       <div class="card form-grid">
         <h2 style="margin:0;font-size:17px;">Apparence de l'administration</h2>
         <div class="form-group" style="max-width:320px;">
@@ -2479,6 +2793,121 @@ async function renderSettings(main) {
       showToast(err.message, 'error');
     }
   };
+
+  // Footer editor
+  let footerLinksState = Array.isArray(settings.footer_links) && settings.footer_links.length
+    ? settings.footer_links.map(it => ({ label: String(it.label || ''), url: String(it.url || '') }))
+    : [{ label: 'Accueil', url: '/' }, { label: 'Tous les tags', url: '/tag/' }, { label: 'Flux RSS', url: '/rss.xml' }];
+
+  function renderFooterLinksEditor() {
+    const listEl = document.getElementById('footerLinksEditor');
+    if (!listEl) return;
+    listEl.innerHTML = footerLinksState.map((item, idx) => `
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <input type="text" class="input" data-fl-label="${idx}" value="${esc(item.label)}" placeholder="Libellé (ex: Mentions légales)" style="flex:1;min-width:140px;">
+        <input type="text" class="input" data-fl-url="${idx}" value="${esc(item.url)}" placeholder="/mentions-legales/ ou https://..." style="flex:1.4;min-width:180px;font-family:var(--mono);font-size:13px;">
+        <button type="button" class="btn btn-danger btn-sm" data-fl-del="${idx}" title="Supprimer">×</button>
+      </div>
+    `).join('');
+    listEl.querySelectorAll('[data-fl-label]').forEach(inp => {
+      inp.addEventListener('input', () => { footerLinksState[Number(inp.dataset.flLabel)].label = inp.value; });
+    });
+    listEl.querySelectorAll('[data-fl-url]').forEach(inp => {
+      inp.addEventListener('input', () => { footerLinksState[Number(inp.dataset.flUrl)].url = inp.value; });
+    });
+    listEl.querySelectorAll('[data-fl-del]').forEach(btn => {
+      btn.onclick = () => { footerLinksState.splice(Number(btn.dataset.flDel), 1); renderFooterLinksEditor(); };
+    });
+  }
+  renderFooterLinksEditor();
+  document.getElementById('addFooterLinkBtn').onclick = () => {
+    footerLinksState.push({ label: '', url: '/' });
+    renderFooterLinksEditor();
+  };
+  document.getElementById('saveFooterBtn').onclick = async () => {
+    const cleaned = footerLinksState.map(it => ({ label: it.label.trim(), url: it.url.trim() })).filter(it => it.label && it.url);
+    try {
+      await api('/api/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          footer_links: cleaned,
+          footer_text: document.getElementById('footerTextInput').value.trim()
+        })
+      });
+      footerLinksState = cleaned;
+      renderFooterLinksEditor();
+      showToast('Pied de page enregistré.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  // Comments provider configuration
+  const cCfg = settings.comments_config && typeof settings.comments_config === 'object' ? settings.comments_config : {};
+  function renderCommentsFields(provider) {
+    const box = document.getElementById('commentsConfigFields');
+    if (!box) return;
+    if (provider === 'giscus') {
+      box.innerHTML = `
+        <div class="form-row-2">
+          <div class="form-group"><label>Dépôt GitHub (user/repo)</label><input type="text" id="ccRepo" class="input" value="${esc(cCfg.repo || '')}" placeholder="zarevskaya/BelgiPress"></div>
+          <div class="form-group"><label>Repo ID</label><input type="text" id="ccRepoId" class="input" value="${esc(cCfg.repo_id || '')}" placeholder="R_kgDO..."></div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group"><label>Catégorie Discussions</label><input type="text" id="ccCat" class="input" value="${esc(cCfg.category || 'Announcements')}"></div>
+          <div class="form-group"><label>Category ID</label><input type="text" id="ccCatId" class="input" value="${esc(cCfg.category_id || '')}" placeholder="DIC_kwDO..."></div>
+        </div>`;
+    } else if (provider === 'cusdis') {
+      box.innerHTML = `
+        <div class="form-row-2">
+          <div class="form-group"><label>URL Cusdis (Host)</label><input type="url" id="ccHost" class="input" value="${esc(cCfg.host || 'https://cusdis.com')}" placeholder="https://cusdis.votre-domaine.com"></div>
+          <div class="form-group"><label>App ID</label><input type="text" id="ccAppId" class="input" value="${esc(cCfg.app_id || '')}" placeholder="xxxxxxxx-xxxx-..."></div>
+        </div>`;
+    } else if (provider === 'remark42') {
+      box.innerHTML = `
+        <div class="form-row-2">
+          <div class="form-group"><label>URL Remark42 (Host)</label><input type="url" id="ccHost" class="input" value="${esc(cCfg.host || '')}" placeholder="https://comments.votre-domaine.com"></div>
+          <div class="form-group"><label>Site ID</label><input type="text" id="ccSiteId" class="input" value="${esc(cCfg.site_id || 'belgipress')}" placeholder="belgipress"></div>
+        </div>`;
+    } else {
+      box.innerHTML = '';
+    }
+  }
+  const commentsProviderEl = document.getElementById('commentsProvider');
+  renderCommentsFields(commentsProviderEl.value);
+  commentsProviderEl.addEventListener('change', (e) => renderCommentsFields(e.target.value));
+  document.getElementById('commentsSettingsForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const provider = commentsProviderEl.value;
+    let cfg = {};
+    if (provider === 'giscus') {
+      cfg = {
+        repo: document.getElementById('ccRepo')?.value.trim() || '',
+        repo_id: document.getElementById('ccRepoId')?.value.trim() || '',
+        category: document.getElementById('ccCat')?.value.trim() || 'Announcements',
+        category_id: document.getElementById('ccCatId')?.value.trim() || ''
+      };
+    } else if (provider === 'cusdis') {
+      cfg = {
+        host: document.getElementById('ccHost')?.value.trim() || '',
+        app_id: document.getElementById('ccAppId')?.value.trim() || ''
+      };
+    } else if (provider === 'remark42') {
+      cfg = {
+        host: document.getElementById('ccHost')?.value.trim() || '',
+        site_id: document.getElementById('ccSiteId')?.value.trim() || ''
+      };
+    }
+    try {
+      await api('/api/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ comments_provider: provider, comments_config: cfg })
+      });
+      showToast('Paramètres de commentaires enregistrés.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
 
   document.getElementById('uiMode').addEventListener('change', (e) => {
     window.GPTheme.set({ mode: e.target.value });

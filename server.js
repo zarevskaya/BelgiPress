@@ -20,7 +20,10 @@ const {
   updateSettings,
   computeReadingTime,
   slugify,
-  enrichPosts
+  enrichPosts,
+  syncPostFts,
+  deletePostFts,
+  rebuildAllFts
 } = require('./src/db');
 const {
   importGhostJson,
@@ -730,10 +733,20 @@ app.get('/api/public/posts', (req, res) => {
   if (featuredOnly) {
     where.push('p.featured = 1');
   }
+  let orderBy = 'ORDER BY p.featured DESC, COALESCE(p.published_at, p.created_at) DESC';
   if (q) {
-    where.push('(p.title LIKE ? OR p.custom_excerpt LIKE ? OR p.html LIKE ?)');
-    const like = `%${q}%`;
-    params.push(like, like, like);
+    const ftsTokens = q.replace(/["'*^():\-]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 8);
+    if (ftsTokens.length) {
+      const ftsQuery = ftsTokens.map(t => `"${t}"*`).join(' ');
+      joins += ' JOIN posts_fts fts ON fts.post_id = p.id ';
+      where.push('posts_fts MATCH ?');
+      params.push(ftsQuery);
+      orderBy = 'ORDER BY bm25(posts_fts, 4.0, 2.0, 1.0), COALESCE(p.published_at, p.created_at) DESC';
+    } else {
+      where.push('(p.title LIKE ? OR p.custom_excerpt LIKE ? OR p.html LIKE ?)');
+      const like = `%${q}%`;
+      params.push(like, like, like);
+    }
   }
 
   const whereSql = 'WHERE ' + where.join(' AND ');
@@ -743,7 +756,7 @@ app.get('/api/public/posts', (req, res) => {
     FROM posts p
     ${joins}
     ${whereSql}
-    ORDER BY p.featured DESC, COALESCE(p.published_at, p.created_at) DESC
+    ${orderBy}
     LIMIT ? OFFSET ?
   `).all(...params, limit, offset);
 
@@ -837,6 +850,19 @@ app.get('/api/public/tags/:slug', (req, res) => {
   res.json({ tag, posts });
 });
 
+app.get('/api/public/authors/:slug', (req, res) => {
+  const author = db.prepare('SELECT id, name, slug, profile_image, bio, website FROM users WHERE slug = ?').get(req.params.slug);
+  if (!author) return res.status(404).json({ error: 'Auteur introuvable' });
+  const rows = db.prepare(`
+    SELECT p.* FROM posts p
+    JOIN posts_authors pa ON pa.post_id = p.id
+    WHERE pa.author_id = ? AND p.status = 'published' AND p.type = 'post'
+    ORDER BY COALESCE(p.published_at, p.created_at) DESC
+  `).all(author.id);
+  const posts = enrichPosts(rows).map(({ html, markdown, ...rest }) => rest);
+  res.json({ author, posts });
+});
+
 // SEO: robots.txt & Ghost-compatible Sitemaps (sitemapindex + sub-sitemaps)
 function getBaseUrl(req) {
   if (SITE_URL) return SITE_URL;
@@ -915,21 +941,23 @@ app.get('/sitemap-tags.xml', (req, res) => {
 });
 
 app.get('/sitemap-authors.xml', (req, res) => {
+  const baseUrl = getBaseUrl(req);
+  const authors = db.prepare(`
+    SELECT u.slug, u.updated_at
+    FROM users u
+    JOIN posts_authors pa ON pa.author_id = u.id
+    JOIN posts p ON p.id = pa.post_id AND p.status = 'published' AND p.type = 'post'
+    GROUP BY u.id
+    ORDER BY u.name ASC
+  `).all();
+  const urls = authors.map(a => `  <url><loc>${xmlEsc(baseUrl)}/author/${xmlEsc(a.slug)}/</loc>${a.updated_at ? `<lastmod>${xmlDate(a.updated_at)}</lastmod>` : ''}</url>`).join('\n');
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-  res.send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n</urlset>`);
+  res.send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>`);
 });
 
-// RSS Feed (canonical URLs + full HTML content:encoded + tags + enclosure)
-app.get('/rss.xml', (req, res) => {
+function buildRssXml(req, { title, description, selfPath, posts }) {
   const settings = getAllSettings();
   const baseUrl = getBaseUrl(req);
-  const rows = db.prepare(`
-    SELECT * FROM posts
-    WHERE type = 'post' AND status = 'published'
-    ORDER BY COALESCE(published_at, created_at) DESC
-    LIMIT 25
-  `).all();
-  const posts = enrichPosts(rows);
   const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const cdata = (s) => String(s || '').replace(/]]>/g, ']]]]><![CDATA[>');
   const items = posts.map(p => {
@@ -951,18 +979,56 @@ app.get('/rss.xml', (req, res) => {
 ${categoriesXml ? categoriesXml + '\n' : ''}${enclosureXml ? enclosureXml + '\n' : ''}    </item>`;
   }).join('\n');
 
-  res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
-  res.send(`<?xml version="1.0" encoding="UTF-8"?>
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
-    <title>${esc(settings.title)}</title>
+    <title>${esc(title)}</title>
     <link>${esc(baseUrl)}/</link>
-    <atom:link href="${esc(baseUrl)}/rss.xml" rel="self" type="application/rss+xml" />
-    <description>${esc(settings.description)}</description>
+    <atom:link href="${esc(baseUrl)}${esc(selfPath)}" rel="self" type="application/rss+xml" />
+    <description>${esc(description)}</description>
     <language>${esc(settings.lang || 'fr')}</language>
     ${items}
   </channel>
-</rss>`);
+</rss>`;
+}
+
+// RSS Feed (canonical URLs + full HTML content:encoded + tags + enclosure)
+app.get('/rss.xml', (req, res) => {
+  const settings = getAllSettings();
+  const rows = db.prepare(`
+    SELECT * FROM posts
+    WHERE type = 'post' AND status = 'published'
+    ORDER BY COALESCE(published_at, created_at) DESC
+    LIMIT 25
+  `).all();
+  res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
+  res.send(buildRssXml(req, {
+    title: settings.title,
+    description: settings.description,
+    selfPath: '/rss.xml',
+    posts: enrichPosts(rows)
+  }));
+});
+
+// Per-tag RSS Feed (/tag/:slug/rss.xml)
+app.get('/tag/:slug/rss.xml', (req, res) => {
+  const tag = db.prepare("SELECT * FROM tags WHERE slug = ? AND visibility = 'public'").get(req.params.slug);
+  if (!tag) return res.status(404).type('text/plain').send('Tag introuvable');
+  const settings = getAllSettings();
+  const rows = db.prepare(`
+    SELECT p.* FROM posts p
+    JOIN posts_tags pt ON pt.post_id = p.id
+    WHERE pt.tag_id = ? AND p.type = 'post' AND p.status = 'published'
+    ORDER BY COALESCE(p.published_at, p.created_at) DESC
+    LIMIT 25
+  `).all(tag.id);
+  res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
+  res.send(buildRssXml(req, {
+    title: `${tag.name} — ${settings.title}`,
+    description: tag.description || `Articles classés dans ${tag.name} sur ${settings.title}`,
+    selfPath: `/tag/${encodeURIComponent(tag.slug)}/rss.xml`,
+    posts: enrichPosts(rows)
+  }));
 });
 
 // ==================== ADMIN API ====================
@@ -1081,9 +1147,27 @@ app.post('/api/admin/posts', requireAuth, (req, res) => {
   );
 
   savePostTagsAndAuthors(id, b.tagIds, b.authorIds, req.user.id);
-  const [post] = enrichPosts([db.prepare('SELECT * FROM posts WHERE id = ?').get(id)]);
+  const createdRow = db.prepare('SELECT * FROM posts WHERE id = ?').get(id);
+  syncPostFts(createdRow);
+  const [post] = enrichPosts([createdRow]);
   res.status(201).json({ post });
 });
+
+function saveRevisionSnapshot(existing) {
+  if (!existing || !existing.id) return;
+  try {
+    db.prepare(`
+      INSERT INTO post_revisions (id, post_id, title, html, custom_excerpt, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(crypto.randomUUID(), existing.id, existing.title || '', existing.html || '', existing.custom_excerpt || null, new Date().toISOString());
+    db.prepare(`
+      DELETE FROM post_revisions
+      WHERE post_id = ? AND id NOT IN (
+        SELECT id FROM post_revisions WHERE post_id = ? ORDER BY created_at DESC LIMIT 10
+      )
+    `).run(existing.id, existing.id);
+  } catch {}
+}
 
 app.put('/api/admin/posts/:id', requireAuth, (req, res) => {
   const existing = db.prepare('SELECT * FROM posts WHERE id = ?').get(req.params.id);
@@ -1114,6 +1198,10 @@ app.put('/api/admin/posts/:id', requireAuth, (req, res) => {
     ? b.published_at
     : (status === 'published' && !existing.published_at ? now : existing.published_at);
 
+  if (title !== (existing.title || '') || html !== (existing.html || '')) {
+    saveRevisionSnapshot(existing);
+  }
+
   db.prepare(`
     UPDATE posts SET
       title = ?, slug = ?, html = ?, markdown = ?,
@@ -1140,13 +1228,83 @@ app.put('/api/admin/posts/:id', requireAuth, (req, res) => {
   if (b.tagIds !== undefined || b.authorIds !== undefined) {
     savePostTagsAndAuthors(existing.id, b.tagIds, b.authorIds, req.user.id);
   }
-  const [post] = enrichPosts([db.prepare('SELECT * FROM posts WHERE id = ?').get(existing.id)]);
+  const updatedRow = db.prepare('SELECT * FROM posts WHERE id = ?').get(existing.id);
+  syncPostFts(updatedRow);
+  const [post] = enrichPosts([updatedRow]);
   res.json({ post });
+});
+
+app.get('/api/admin/posts/:id/revisions', requireAuth, (req, res) => {
+  const revisions = db.prepare(`
+    SELECT id, post_id, title, custom_excerpt, length(html) as html_len, created_at
+    FROM post_revisions
+    WHERE post_id = ?
+    ORDER BY created_at DESC
+    LIMIT 10
+  `).all(req.params.id);
+  res.json({ revisions });
+});
+
+app.post('/api/admin/posts/:id/revisions/:revId/restore', requireAuth, (req, res) => {
+  const existing = db.prepare('SELECT * FROM posts WHERE id = ?').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Article introuvable' });
+  const rev = db.prepare('SELECT * FROM post_revisions WHERE id = ? AND post_id = ?').get(req.params.revId, existing.id);
+  if (!rev) return res.status(404).json({ error: 'Révision introuvable' });
+
+  saveRevisionSnapshot(existing);
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE posts SET title = ?, html = ?, custom_excerpt = ?, reading_time = ?, updated_at = ?
+    WHERE id = ?
+  `).run(rev.title, rev.html || '', rev.custom_excerpt || null, computeReadingTime(rev.html), now, existing.id);
+
+  const restoredRow = db.prepare('SELECT * FROM posts WHERE id = ?').get(existing.id);
+  syncPostFts(restoredRow);
+  const [post] = enrichPosts([restoredRow]);
+  res.json({ post });
+});
+
+app.post('/api/admin/posts/bulk', requireAuth, (req, res) => {
+  const { action, ids, tagId } = req.body || {};
+  if (!Array.isArray(ids) || !ids.length) {
+    return res.status(400).json({ error: 'Aucun élément sélectionné.' });
+  }
+  const cleanIds = ids.map(String).filter(Boolean).slice(0, 200);
+  const now = new Date().toISOString();
+  let affected = 0;
+
+  const tx = db.transaction(() => {
+    if (action === 'publish') {
+      const stmt = db.prepare("UPDATE posts SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id = ?");
+      for (const id of cleanIds) affected += stmt.run(now, now, id).changes;
+    } else if (action === 'draft') {
+      const stmt = db.prepare("UPDATE posts SET status = 'draft', updated_at = ? WHERE id = ?");
+      for (const id of cleanIds) affected += stmt.run(now, id).changes;
+    } else if (action === 'delete') {
+      const stmt = db.prepare('DELETE FROM posts WHERE id = ?');
+      for (const id of cleanIds) {
+        const c = stmt.run(id).changes;
+        if (c) { deletePostFts(id); affected += c; }
+      }
+    } else if (action === 'add_tag' && tagId) {
+      const stmt = db.prepare('INSERT OR IGNORE INTO posts_tags (post_id, tag_id, sort_order) VALUES (?, ?, 99)');
+      for (const id of cleanIds) affected += stmt.run(id, String(tagId)).changes;
+    } else {
+      throw new Error('Action en lot invalide.');
+    }
+  });
+  try {
+    tx();
+    res.json({ ok: true, affected });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 app.delete('/api/admin/posts/:id', requireAuth, (req, res) => {
   const info = db.prepare('DELETE FROM posts WHERE id = ?').run(req.params.id);
   if (info.changes === 0) return res.status(404).json({ error: 'Article introuvable' });
+  deletePostFts(req.params.id);
   res.json({ ok: true });
 });
 
@@ -1185,7 +1343,9 @@ app.post('/api/admin/posts/:id/duplicate', requireAuth, (req, res) => {
     (enriched.authors || []).map(a => a.id),
     req.user.id
   );
-  const [post] = enrichPosts([db.prepare('SELECT * FROM posts WHERE id = ?').get(id)]);
+  const dupRow = db.prepare('SELECT * FROM posts WHERE id = ?').get(id);
+  syncPostFts(dupRow);
+  const [post] = enrichPosts([dupRow]);
   res.status(201).json({ post });
 });
 
@@ -1246,10 +1406,44 @@ app.delete('/api/admin/tags/:id', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
-// Authors list
+// Authors list & profile update
 app.get('/api/admin/authors', requireAuth, (req, res) => {
-  const authors = db.prepare('SELECT id, name, slug, email, profile_image, bio, role FROM users ORDER BY name ASC').all();
+  const authors = db.prepare(`
+    SELECT u.id, u.name, u.slug, u.email, u.profile_image, u.bio, u.website, u.role,
+           COUNT(pa.post_id) as post_count
+    FROM users u
+    LEFT JOIN posts_authors pa ON pa.author_id = u.id
+    GROUP BY u.id
+    ORDER BY u.name ASC
+  `).all();
   res.json({ authors });
+});
+
+app.put('/api/admin/authors/:id', requireAuth, (req, res) => {
+  const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Auteur introuvable' });
+  const { name, slug, bio, website, profile_image, role } = req.body || {};
+  const nextName = String(name || existing.name).trim();
+  const nextSlug = slugify(slug || existing.slug || nextName);
+  const conflict = db.prepare('SELECT id FROM users WHERE slug = ? AND id != ?').get(nextSlug, existing.id);
+  if (conflict) return res.status(409).json({ error: 'Ce slug d\'auteur est déjà utilisé.' });
+  const nextRole = ['admin', 'editor', 'author'].includes(role) ? role : existing.role;
+
+  db.prepare(`
+    UPDATE users SET name = ?, slug = ?, bio = ?, website = ?, profile_image = ?, role = ?, updated_at = ?
+    WHERE id = ?
+  `).run(
+    nextName,
+    nextSlug,
+    bio !== undefined ? (String(bio).trim() || null) : existing.bio,
+    website !== undefined ? (String(website).trim() || null) : existing.website,
+    profile_image !== undefined ? (String(profile_image).trim() || null) : existing.profile_image,
+    nextRole,
+    new Date().toISOString(),
+    existing.id
+  );
+  const author = db.prepare('SELECT id, name, slug, email, profile_image, bio, website, role FROM users WHERE id = ?').get(existing.id);
+  res.json({ author });
 });
 
 // Settings
@@ -1264,7 +1458,8 @@ app.put('/api/admin/settings', requireAuth, (req, res) => {
     'carousel_enabled', 'carousel_count', 'carousel_autoplay', 'carousel_interval',
     'carousel_transition', 'carousel_arrows', 'carousel_dots', 'carousel_pause_hover',
     'cyber_bg', 'cyber_prompt_enabled', 'cyber_user', 'cyber_host', 'cyber_path', 'cyber_symbol', 'cyber_cmd',
-    'theme_presets', 'navigation',
+    'theme_presets', 'navigation', 'footer_links', 'footer_text',
+    'comments_provider', 'comments_config',
     'codeinjection_head', 'codeinjection_foot'
   ];
   const updates = {};
@@ -1343,6 +1538,86 @@ app.delete('/api/admin/media/:id', requireAuth, (req, res) => {
   }
   db.prepare('DELETE FROM media WHERE id = ?').run(row.id);
   res.json({ ok: true });
+});
+
+// Orphan Media Scanner & Cleanup
+function walkFiles(dir, rootDir, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkFiles(full, rootDir, out);
+    } else if (entry.isFile()) {
+      const stat = fs.statSync(full);
+      const rel = '/' + path.relative(rootDir, full).replace(/\\/g, '/');
+      out.push({ path: rel, name: entry.name, size: stat.size, mtime: stat.mtime.toISOString() });
+    }
+  }
+  return out;
+}
+
+app.get('/api/admin/media/orphans', requireAuth, (req, res) => {
+  const contentDir = path.join(UPLOADS_DIR, 'content');
+  const allFiles = walkFiles(contentDir, UPLOADS_DIR);
+
+  const corpusParts = [];
+  for (const p of db.prepare('SELECT html, markdown, feature_image FROM posts').all()) {
+    if (p.html) corpusParts.push(p.html);
+    if (p.markdown) corpusParts.push(p.markdown);
+    if (p.feature_image) corpusParts.push(p.feature_image);
+  }
+  for (const u of db.prepare('SELECT profile_image FROM users').all()) {
+    if (u.profile_image) corpusParts.push(u.profile_image);
+  }
+  for (const t of db.prepare('SELECT feature_image FROM tags').all()) {
+    if (t.feature_image) corpusParts.push(t.feature_image);
+  }
+  for (const s of db.prepare("SELECT value FROM settings WHERE key IN ('logo', 'cover_image')").all()) {
+    if (s.value) corpusParts.push(s.value);
+  }
+  const corpus = corpusParts.join('\n').toLowerCase();
+
+  const orphans = [];
+  let totalBytes = 0;
+  for (const f of allFiles) {
+    const lowPath = f.path.toLowerCase();
+    const lowName = f.name.toLowerCase();
+    const stem = lowName.replace(/\.[^.]+$/, '');
+    const isUsed = corpus.includes(lowPath) || corpus.includes(lowName) || (stem.length >= 6 && corpus.includes(stem));
+    if (!isUsed) {
+      orphans.push(f);
+      totalBytes += f.size;
+    }
+  }
+  orphans.sort((a, b) => b.size - a.size);
+  res.json({
+    totalScanned: allFiles.length,
+    orphanCount: orphans.length,
+    totalBytes,
+    orphans: orphans.slice(0, 300)
+  });
+});
+
+app.post('/api/admin/media/orphans/cleanup', requireAuth, (req, res) => {
+  const paths = Array.isArray(req.body?.paths) ? req.body.paths : [];
+  const uploadsRoot = path.resolve(UPLOADS_DIR);
+  let deletedCount = 0;
+  let freedBytes = 0;
+  const delMedia = db.prepare('DELETE FROM media WHERE path = ?');
+
+  for (const rel of paths.slice(0, 500)) {
+    const cleanRel = String(rel || '').replace(/^\/+/, '');
+    if (!cleanRel || cleanRel.includes('..') || !cleanRel.startsWith('content/')) continue;
+    const full = path.resolve(uploadsRoot, cleanRel);
+    if (!full.startsWith(uploadsRoot + path.sep)) continue;
+    if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+      freedBytes += fs.statSync(full).size;
+      fs.unlinkSync(full);
+      delMedia.run('/' + cleanRel);
+      deletedCount++;
+    }
+  }
+  res.json({ ok: true, deletedCount, freedBytes });
 });
 
 function isPrivateOrInternalIp(ip) {
@@ -1485,6 +1760,7 @@ app.post(
       let stats = null;
       if (parsedJson) {
         stats = importGhostJson(parsedJson, { mode, importSettings, importUsers });
+        rebuildAllFts();
       }
 
       res.json({
@@ -1630,6 +1906,26 @@ function buildSeoMeta(req, s) {
     title = `Tags — ${siteTitle}`;
     description = `Parcourir tous les tags et thématiques sur ${siteTitle}.`;
     canonical = `${baseUrl}/tag/`;
+  } else if (cleanPath.startsWith('/author/')) {
+    const slug = decodeURIComponent(cleanPath.slice(8).split('/')[0] || '');
+    const author = db.prepare('SELECT id, name, slug, bio, profile_image, website FROM users WHERE slug = ?').get(slug);
+    if (!author) {
+      status = 404;
+      title = `Page introuvable — ${siteTitle}`;
+      extraMeta = '  <meta name="robots" content="noindex">\n';
+    } else {
+      title = `${author.name} — ${siteTitle}`;
+      description = author.bio || `Articles rédigés par ${author.name} sur ${siteTitle}.`;
+      canonical = `${baseUrl}/author/${encodeURIComponent(author.slug)}/`;
+      if (author.profile_image) ogImage = toAbsoluteUrl(baseUrl, author.profile_image);
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'Person',
+        name: author.name,
+        description: author.bio || undefined,
+        url: canonical
+      };
+    }
   } else if (cleanPath.startsWith('/tag/')) {
     const slug = decodeURIComponent(cleanPath.slice(5).split('/')[0] || '');
     const tag = db.prepare("SELECT * FROM tags WHERE slug = ? AND visibility = 'public'").get(slug);

@@ -186,7 +186,17 @@ async function loadSite() {
   siteTitleEl.textContent = displayName;
   footerTitleEl.textContent = s.title || 'BelgiPress';
   footerDescEl.textContent = s.description || 'Publication indépendante propulsée par BelgiPress.';
-  footerCopyEl.textContent = `© ${new Date().getFullYear()} ${displayName} · BelgiPress v1.0.0`;
+  footerCopyEl.textContent = (s.footer_text && String(s.footer_text).trim())
+    ? String(s.footer_text).trim()
+    : `© ${new Date().getFullYear()} ${displayName} · BelgiPress`;
+
+  const footerLinksEl = document.getElementById('footerLinks');
+  if (footerLinksEl && Array.isArray(s.footer_links) && s.footer_links.length) {
+    footerLinksEl.innerHTML = s.footer_links.map(item => {
+      const isExt = /^https?:\/\//i.test(item.url) || String(item.url || '').endsWith('.xml');
+      return `<a href="${esc(item.url)}" ${isExt ? 'target="_blank" rel="noopener"' : ''}>${esc(item.label)}</a>`;
+    }).join('');
+  }
 
   if (s.logo) {
     siteBrandEl.innerHTML = `<img src="${esc(s.logo)}" alt="${esc(displayName)}" onerror="this.style.display='none'"><span>${esc(displayName)}</span>`;
@@ -552,6 +562,7 @@ async function renderHome(params = {}) {
             ${eyebrowHtml}
             <h1>${esc(activeTagObj ? activeTagObj.name : (s.title || 'BelgiPress'))}</h1>
             <p>${esc(activeTagObj?.description || s.description || '')}</p>
+            ${activeTagObj ? `<div style="margin-top:12px;"><a href="/tag/${esc(activeTagObj.slug)}/rss.xml" target="_blank" rel="noopener" class="btn btn-sm btn-ghost" style="display:inline-flex;align-items:center;gap:6px;">Flux RSS « ${esc(activeTagObj.name)} » ↗</a></div>` : ''}
           </div>
         </div>
       </div>
@@ -1598,14 +1609,21 @@ function renderArticleView({ post, prev = null, next = null, related = [], isPre
 
   const authorCardHtml = authorName && post.type === 'post' ? `
     <div class="author-bio-card">
-      <div class="author-bio-avatar">${esc(authorInitial)}</div>
+      ${authorObj?.profile_image
+        ? `<img class="author-bio-avatar" src="${esc(authorObj.profile_image)}" alt="${esc(authorName)}" style="object-fit:cover;">`
+        : `<div class="author-bio-avatar">${esc(authorInitial)}</div>`}
       <div>
         <div class="author-bio-label">Rédigé par</div>
-        <strong>${esc(authorName)}</strong>
+        ${authorObj?.slug ? `<a href="/author/${esc(authorObj.slug)}/"><strong>${esc(authorName)}</strong></a>` : `<strong>${esc(authorName)}</strong>`}
         ${authorObj?.bio ? `<p class="muted" style="margin:4px 0 0;font-size:13.5px;">${esc(authorObj.bio)}</p>` : ''}
       </div>
     </div>
   ` : '';
+
+  const commentsProvider = !isPreview && post.type === 'post' ? String(s.comments_provider || 'none') : 'none';
+  const commentsSectionHtml = commentsProvider !== 'none'
+    ? `<section class="comments-section" id="commentsSection" style="margin-top:36px;padding-top:28px;border-top:1px solid var(--border);"><h2 style="margin:0 0 16px;font-size:19px;">Commentaires</h2><div id="commentsMount"></div></section>`
+    : '';
 
   const navHtml = (prev || next) ? `
     <div class="article-nav">
@@ -1636,7 +1654,7 @@ function renderArticleView({ post, prev = null, next = null, related = [], isPre
               ${tags ? `<div style="margin-top:16px;display:flex;gap:6px;flex-wrap:wrap;justify-content:inherit;">${tags}</div>` : ''}
               <h1>${esc(post.title)}</h1>
               <div class="article-meta">
-                ${authorName ? `<span class="author-chip"><span class="author-avatar">${esc(authorInitial)}</span><strong>${esc(authorName)}</strong></span>` : ''}
+                ${authorName ? `<a href="/author/${esc(authorObj?.slug || '')}/" class="author-chip" style="color:inherit;text-decoration:none;"><span class="author-avatar">${esc(authorInitial)}</span><strong>${esc(authorName)}</strong></a>` : ''}
                 <span class="meta-chip">${ICON_CAL} ${formatDate(post.published_at || post.created_at)}</span>
                 ${post.type === 'post' ? `<span class="meta-chip">${ICON_CLOCK} ${post.reading_time || 1} min de lecture</span>` : ''}
               </div>
@@ -1645,6 +1663,7 @@ function renderArticleView({ post, prev = null, next = null, related = [], isPre
             <div class="article-content" id="articleContent">${post.html || ''}</div>
             ${shareHtml}
             ${authorCardHtml}
+            ${commentsSectionHtml}
             ${navHtml}
           </div>
           <aside class="toc-sidebar" id="tocSidebar" aria-label="Sommaire"></aside>
@@ -1675,6 +1694,7 @@ function renderArticleView({ post, prev = null, next = null, related = [], isPre
   enhanceBookmarkCards(contentEl);
   enhanceCodeBlocks(contentEl);
   buildToc(contentEl, tocEl);
+  if (commentsProvider !== 'none') mountComments(commentsProvider, s.comments_config || {}, post);
 
   // Enable Lightbox zoom on article images + hide broken inline images
   appEl.querySelectorAll('.article-content img, .article-feature-img img').forEach(img => {
@@ -1857,6 +1877,107 @@ cmdPalette?.addEventListener('click', (e) => {
   if (e.target === cmdPalette) closeCmdPalette();
 });
 
+function mountComments(provider, cfg, post) {
+  const host = document.getElementById('commentsMount');
+  if (!host) return;
+  const mode = document.documentElement.getAttribute('data-mode') === 'light' ? 'light' : 'dark';
+  if (provider === 'giscus' && cfg.repo && cfg.repo_id && cfg.category_id) {
+    const sc = document.createElement('script');
+    sc.src = 'https://giscus.app/client.js';
+    sc.async = true;
+    sc.crossOrigin = 'anonymous';
+    sc.setAttribute('data-repo', cfg.repo);
+    sc.setAttribute('data-repo-id', cfg.repo_id);
+    sc.setAttribute('data-category', cfg.category || 'Announcements');
+    sc.setAttribute('data-category-id', cfg.category_id);
+    sc.setAttribute('data-mapping', 'pathname');
+    sc.setAttribute('data-strict', '0');
+    sc.setAttribute('data-reactions-enabled', '1');
+    sc.setAttribute('data-emit-metadata', '0');
+    sc.setAttribute('data-input-position', 'top');
+    sc.setAttribute('data-theme', mode === 'light' ? 'light' : 'dark_dimmed');
+    sc.setAttribute('data-lang', 'fr');
+    host.appendChild(sc);
+  } else if (provider === 'cusdis' && cfg.host && cfg.app_id) {
+    const div = document.createElement('div');
+    div.id = 'cusdis_thread';
+    div.setAttribute('data-host', String(cfg.host).replace(/\/+$/, ''));
+    div.setAttribute('data-app-id', cfg.app_id);
+    div.setAttribute('data-page-id', post.id || post.slug);
+    div.setAttribute('data-page-url', window.location.href);
+    div.setAttribute('data-page-title', post.title || '');
+    div.setAttribute('data-theme', mode);
+    host.appendChild(div);
+    const sc = document.createElement('script');
+    sc.src = `${String(cfg.host).replace(/\/+$/, '')}/js/cusdis.es.js`;
+    sc.async = true;
+    sc.defer = true;
+    host.appendChild(sc);
+  } else if (provider === 'remark42' && cfg.host && cfg.site_id) {
+    const div = document.createElement('div');
+    div.id = 'remark42';
+    host.appendChild(div);
+    window.remark_config = {
+      host: String(cfg.host).replace(/\/+$/, ''),
+      site_id: cfg.site_id,
+      theme: mode,
+      locale: 'fr'
+    };
+    const sc = document.createElement('script');
+    sc.src = `${window.remark_config.host}/web/embed.js`;
+    sc.async = true;
+    sc.defer = true;
+    host.appendChild(sc);
+  } else {
+    host.innerHTML = '<p class="muted" style="font-size:13.5px;">Configuration des commentaires incomplète dans les paramètres.</p>';
+  }
+}
+
+async function renderAuthorPage(slug) {
+  clearArticleObservers();
+  appEl.innerHTML = `<section class="posts-section"><div class="container">${renderSkeletonGrid(6)}</div></section>`;
+  try {
+    const { author, posts } = await fetchJson(`/api/public/authors/${encodeURIComponent(slug)}`);
+    const s = siteData.settings || {};
+    document.title = `${author.name} — ${s.title || 'BelgiPress'}`;
+    const initial = (author.name || 'A')[0].toUpperCase();
+    appEl.innerHTML = `
+      <section class="site-hero">
+        <div class="container">
+          <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;">
+            ${author.profile_image
+              ? `<img src="${esc(author.profile_image)}" alt="${esc(author.name)}" style="width:72px;height:72px;border-radius:999px;object-fit:cover;border:2px solid var(--border-strong);">`
+              : `<div class="author-bio-avatar" style="width:72px;height:72px;font-size:26px;">${esc(initial)}</div>`}
+            <div>
+              <h1 style="margin:0;">${esc(author.name)}</h1>
+              ${author.bio ? `<p style="margin:8px 0 0;">${esc(author.bio)}</p>` : ''}
+              ${author.website ? `<p style="margin:8px 0 0;"><a href="${esc(author.website)}" target="_blank" rel="noopener">${esc(author.website)} ↗</a></p>` : ''}
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="posts-section">
+        <div class="container">
+          <div class="section-heading">
+            <span>${posts.length} article${posts.length > 1 ? 's' : ''}</span>
+            <a href="/" class="muted" style="font-size:13.5px;">← Retour à l'accueil</a>
+          </div>
+          ${posts.length
+            ? `<div class="posts-grid">${posts.map(renderPostCard).join('')}</div>`
+            : '<div class="empty-state"><h2>Aucun article publié</h2></div>'}
+        </div>
+      </section>
+    `;
+  } catch {
+    appEl.innerHTML = `
+      <div class="container empty-state">
+        <h2>Auteur introuvable</h2>
+        <p><a href="/" class="btn" style="margin-top:14px;">← Retour à l'accueil</a></p>
+      </div>
+    `;
+  }
+}
+
 async function router({ restoreScroll = false } = {}) {
   pendingScrollRestore = Boolean(restoreScroll);
   mobileNavDrawer.classList.add('hidden');
@@ -1870,6 +1991,8 @@ async function router({ restoreScroll = false } = {}) {
     renderPreview();
   } else if (clean === '/tag' || clean === '/tags') {
     await renderTagsDirectory();
+  } else if (clean.startsWith('/author/')) {
+    await renderAuthorPage(decodeURIComponent(clean.slice('/author/'.length)));
   } else if (clean.startsWith('/tag/')) {
     await renderHome({ tag: decodeURIComponent(clean.slice('/tag/'.length)) });
   } else if (clean.startsWith('/post/')) {
