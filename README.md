@@ -21,11 +21,10 @@ Il est pensé pour être simple à installer, agréable à utiliser au quotidien
 | ![Éditeur visuel](docs/screenshots/editeur.webp) | ![Paramètres et thèmes](docs/screenshots/themes-parametres.webp) |
 | *Menu `/`, tableaux, vidéos, fichiers joints, galeries et sauvegarde auto* | *3 thèmes prêts à l'emploi, dispositions, couleurs et cartes au choix* |
 
-<p align="center">
-  <strong>Galeries photo & Lightbox interactive</strong><br>
-  <img src="docs/screenshots/galerie-lightbox.webp" alt="Galerie photo Lightbox interactive" width="75%"><br>
-  <em>Lightbox plein écran avec navigation flèches, swipe mobile, compteur et bandeau de miniatures</em>
-</p>
+| Galeries photo & Lightbox interactive |
+| :---: |
+| ![Galerie photo Lightbox interactive](docs/screenshots/galerie-lightbox.webp) |
+| *Lightbox plein écran avec navigation flèches, swipe mobile, compteur et bandeau de miniatures* |
 
 ---
 
