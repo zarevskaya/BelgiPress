@@ -1,6 +1,6 @@
 {
   "name": "belgipress",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Blog et CMS autonome compatible avec l'import/export Ghost CMS (Node.js + SQLite)",
   "main": "server.js",
   "scripts": {

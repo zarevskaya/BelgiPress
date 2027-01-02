@@ -1,5 +1,20 @@
 # Historique des versions (Changelog)
 
+## v1.2.0
+
+### Partage, Éditeur & Interface
+- **Barre de partage social modernisée** : icônes SVG épurées avec couleurs de marque au survol pour **X, Bluesky, Mastodon, Threads, LinkedIn, Reddit, WhatsApp, Telegram, Facebook, Email**, bouton de partage natif sur mobile et pastille *Copier le lien*.
+- **Encadrés (`/callout`) entièrement configurables** : choix de la couleur (6 thèmes : Info, Astuce, Attention, Alerte, Note, Neutre), sélecteur d'icône et titre optionnel, modifiables à tout moment via le bouton **Style**.
+- **Confort de saisie dans l'éditeur** : `Entrée` depuis le titre crée un espace libre au-dessus du premier bloc (même si c'est une carte) et `Retour arrière` le supprime proprement ; blocs HTML strictement isolés en CSS pour ne jamais déformer l'éditeur.
+- **Interface 100 % cohérente en français** : tuiles de téléchargement épurées (sans cadre superflu sous l'icône), libellés unifiés (*Lien*, *Fichier joint*, *Encadré*, *Accordéon*, *Carrousel*).
+
+### Équipe, SEO & Sécurité
+- **Gestion complète de l'équipe** : possibilité de **suspendre / réactiver** l'accès d'un membre (en conservant sa fiche auteur et ses articles, tout en révoquant immédiatement ses sessions) ou de **supprimer** un membre en réassignant ses articles à un autre auteur.
+- **Image de partage du site (OpenGraph / réseaux sociaux)** : éditable directement depuis *Paramètres → Identité* avec aperçu instantané.
+- **Sécurité & qualité** : en-tête **CSP strict** sur l'administration, factorisation des utilitaires partagés (`public/utils.js`) et **suite de tests automatisés** (`npm test`) exécutée dans la CI avant chaque build Docker.
+
+---
+
 ## v1.1.0
 
 ### Éditeur, Galeries & Vidéos
