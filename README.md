@@ -3,15 +3,33 @@
 **BelgiPress** est un moteur de blog léger, rapide et auto-hébergé (**Node.js + SQLite**).  
 Il est pensé pour être simple à installer, agréable à utiliser au quotidien et **compatible avec Ghost CMS** si vous souhaitez migrer un blog existant.
 
+<p align="center">
+  <img src="docs/screenshots/editeur.webp" alt="Éditeur visuel BelgiPress et menu rapide /" width="100%">
+</p>
+
+---
+
+## Aperçu de l'interface
+
+| Tableau de bord | Gestion des articles |
+| :---: | :---: |
+| ![Tableau de bord](docs/screenshots/dashboard.webp) | ![Liste des articles](docs/screenshots/articles.webp) |
+| *Statistiques, articles les plus lus et import Ghost en 1 clic* | *Filtres, tri, duplication et actions groupées* |
+
+| Thèmes & personnalisation | Galeries photo & Lightbox |
+| :---: | :---: |
+| ![Paramètres et thèmes](docs/screenshots/themes-parametres.webp) | ![Galerie photo Lightbox](docs/screenshots/galerie-lightbox.webp) |
+| *3 thèmes prêts à l'emploi, dispositions, couleurs et cartes au choix* | *Lightbox plein écran avec flèches, swipe mobile et miniatures* |
+
 ---
 
 ## Ce que BelgiPress sait faire
 
 ### Écrire et publier facilement
-- **Éditeur visuel fluide** avec menu rapide `/` : insérez en un instant une image, une **galerie photo**, une **vidéo**, une **tuile de téléchargement moderne** (PDF, ZIP, YAML, SH, DOCX… avec icône automatique selon le format, description et image optionnelles, barre de progression), un **tableau**, un bloc de code, un encadré, un accordéon, un bouton ou un lien GitHub.
+- **Éditeur visuel fluide** avec menu rapide `/` : insérez en un instant une image, une **galerie photo**, une **vidéo**, une **tuile de téléchargement moderne** (PDF, ZIP, YAML, SH, DOCX… avec icône automatique selon le format, description et image optionnelles, barre de progression), un **tableau**, un bloc de code, un **encadré configurable** (couleur, icône, titre), un accordéon, un bouton ou une carte **Lien**.
 - **Séries d'articles** : regroupez vos tutoriels en plusieurs parties (*« Partie 2 sur 4 »*) avec un sommaire de série automatique en haut et en bas de chaque article et une page dédiée `/series/<nom>/`.
 - **Sauvegarde automatique** des brouillons sur le serveur + **historique des révisions** pour revenir à une version précédente en un clic.
-- **Duplication d'articles**, publication programmée, champs SEO personnalisables et aperçu avant publication.
+- **Duplication d'articles**, publication programmée, champs SEO personnalisables, **image de partage OpenGraph** et aperçu avant publication.
 
 ### Galeries, vidéos et médiathèque
 - **Galeries photo modernes** (100 % compatibles avec vos anciennes galeries Ghost) :
@@ -27,8 +45,8 @@ Il est pensé pour être simple à installer, agréable à utiliser au quotidien
 ### Un site à votre image
 - **3 thèmes prêts à l'emploi** (*Éditorial Tech*, *Cyber Terminal*, *Minimal Épuré*), modes clair / sombre / auto et personnalisation fine (couleurs, fonds, style des cartes, largeur de lecture, prompt terminal personnalisable).
 - **Carrousel *À la une*** activable ou non pour chaque thème, aussi bien en grille qu'en liste éditoriale.
-- **Confort de lecture** : recherche instantanée (`Ctrl+K`) plein texte, sommaire automatique, **blocs de code colorés avec copie et téléchargement direct en 1 clic** (`docker-compose.yml`, `script.sh`…), **articles similaires** en bas de page, zoom sur les images, boutons de partage, flux RSS global et par tag, et commentaires optionnels (*Giscus*, *Cusdis* ou *Remark42*).
-- **Gestion complète** : tri et actions groupées sur les articles, profils d'auteurs avec pages dédiées, éditeur de menu et de pied de page, redirections `301`/`302` et compteur de vues respectueux de la vie privée (sans cookies).
+- **Confort de lecture** : recherche instantanée (`Ctrl+K`) plein texte, sommaire automatique, **blocs de code colorés avec copie et téléchargement direct en 1 clic** (`docker-compose.yml`, `script.sh`…), **articles similaires** en bas de page, zoom sur les images, **barre de partage social avec icônes** (X, Bluesky, Mastodon, Threads, LinkedIn, Reddit, WhatsApp, Telegram, Facebook, Email + partage natif mobile), flux RSS global et par tag, et commentaires optionnels (*Giscus*, *Cusdis* ou *Remark42*).
+- **Gestion complète** : tri et actions groupées sur les articles, **gestion de l'équipe** (profils auteurs, suspension ou suppression de compte avec réattribution des articles), éditeur de menu et de pied de page, redirections `301`/`302` et compteur de vues respectueux de la vie privée (sans cookies).
 
 ### Migration Ghost & Sauvegarde
 - **Import Ghost CMS** (versions 2.x à 6.x) : importez vos articles, pages, brouillons, tags, auteurs et votre archive d'images `.zip` en quelques clics.
