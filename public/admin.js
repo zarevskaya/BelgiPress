@@ -339,12 +339,106 @@ function setActiveNav(view) {
   });
 }
 
+if ('scrollRestoration' in history) {
+  history.scrollRestoration = 'manual';
+}
+
+let adminScrollReady = false;
+let isRestoringAdminScroll = false;
+let adminScrollRestoreCancel = null;
+
+function adminScrollKey(view = currentView) {
+  return `belgipress.admin.scroll.${view || 'dashboard'}`;
+}
+
+function saveAdminScroll() {
+  if (!adminScrollReady || isRestoringAdminScroll || !currentView) return;
+  try {
+    const y = Math.round(window.scrollY || document.documentElement.scrollTop || 0);
+    sessionStorage.setItem(adminScrollKey(currentView), String(y));
+    sessionStorage.setItem('belgipress.admin.scroll', String(y));
+  } catch {}
+}
+
+function cancelAdminScrollRestore() {
+  if (adminScrollRestoreCancel) {
+    adminScrollRestoreCancel();
+    adminScrollRestoreCancel = null;
+  }
+  isRestoringAdminScroll = false;
+}
+
+function restoreAdminScroll(view) {
+  cancelAdminScrollRestore();
+  let savedY = 0;
+  try {
+    savedY = parseInt(
+      sessionStorage.getItem(adminScrollKey(view)) ||
+      sessionStorage.getItem('belgipress.admin.scroll') ||
+      '0',
+      10
+    ) || 0;
+  } catch { savedY = 0; }
+  if (savedY <= 0) {
+    adminScrollReady = true;
+    return;
+  }
+
+  isRestoringAdminScroll = true;
+  const startedAt = Date.now();
+  const stopOnUserInput = () => {
+    cancelAdminScrollRestore();
+    adminScrollReady = true;
+  };
+  const stopOnScrollKey = (e) => {
+    if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) {
+      stopOnUserInput();
+    }
+  };
+  window.addEventListener('wheel', stopOnUserInput, { passive: true, once: true });
+  window.addEventListener('touchstart', stopOnUserInput, { passive: true, once: true });
+  window.addEventListener('pointerdown', stopOnUserInput, { passive: true, once: true });
+  window.addEventListener('keydown', stopOnScrollKey);
+
+  const apply = () => {
+    if (!isRestoringAdminScroll) return;
+    window.scrollTo({ top: savedY, behavior: 'instant' });
+    if (Date.now() - startedAt >= 1500) {
+      cancelAdminScrollRestore();
+      adminScrollReady = true;
+    }
+  };
+
+  let ro = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    ro = new ResizeObserver(() => apply());
+    ro.observe(document.body);
+  }
+  const onMediaLoad = () => apply();
+  document.addEventListener('load', onMediaLoad, true);
+  const timers = [0, 50, 140, 320, 650, 1100, 1500].map(ms => setTimeout(apply, ms));
+
+  adminScrollRestoreCancel = () => {
+    timers.forEach(clearTimeout);
+    if (ro) ro.disconnect();
+    document.removeEventListener('load', onMediaLoad, true);
+    window.removeEventListener('wheel', stopOnUserInput);
+    window.removeEventListener('touchstart', stopOnUserInput);
+    window.removeEventListener('pointerdown', stopOnUserInput);
+    window.removeEventListener('keydown', stopOnScrollKey);
+  };
+  requestAnimationFrame(apply);
+}
+
 async function navigate(view, param = null, { restoreScroll = false } = {}) {
   if (currentView === 'editor' && editorIsDirty) {
     if (!confirm('Vous avez des modifications non enregistrées. Quitter l\'éditeur ?')) {
       return;
     }
   }
+  if (!restoreScroll) saveAdminScroll();
+  cancelAdminScrollRestore();
+  adminScrollReady = false;
   editorIsDirty = false;
   if (activeBeforeUnloadHandler) {
     window.removeEventListener('beforeunload', activeBeforeUnloadHandler);
@@ -382,15 +476,10 @@ async function navigate(view, param = null, { restoreScroll = false } = {}) {
   }
 
   if (restoreScroll) {
-    const savedY = parseInt(sessionStorage.getItem('belgipress.admin.scroll') || '0', 10) || 0;
-    if (savedY > 0) {
-      requestAnimationFrame(() => {
-        window.scrollTo({ top: savedY, behavior: 'instant' });
-        setTimeout(() => window.scrollTo({ top: savedY, behavior: 'instant' }), 150);
-      });
-    }
+    restoreAdminScroll(view);
   } else {
     window.scrollTo({ top: 0, behavior: 'instant' });
+    adminScrollReady = true;
   }
 }
 
@@ -3150,9 +3239,18 @@ async function renderSettings(main) {
 
 // ==================== BOOT ====================
 
+let adminScrollSaveRaf = 0;
 window.addEventListener('scroll', () => {
-  try { sessionStorage.setItem('belgipress.admin.scroll', String(Math.round(window.scrollY || 0))); } catch {}
+  if (!adminScrollReady || isRestoringAdminScroll) return;
+  if (!adminScrollSaveRaf) {
+    adminScrollSaveRaf = requestAnimationFrame(() => {
+      adminScrollSaveRaf = 0;
+      saveAdminScroll();
+    });
+  }
 }, { passive: true });
+window.addEventListener('pagehide', saveAdminScroll);
+window.addEventListener('beforeunload', saveAdminScroll);
 
 (async () => {
   try {

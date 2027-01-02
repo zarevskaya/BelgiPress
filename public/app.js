@@ -28,7 +28,8 @@ let siteData = { settings: {}, tags: [], pages: [] };
 let searchTimeout = null;
 let scrollSpyCleanup = null;
 let carouselCleanup = null;
-let pendingScrollRestore = false;
+let bootReady = false;
+let pendingScrollRestore = true;
 let isRestoringScroll = false;
 let scrollRestoreCancel = null;
 
@@ -38,9 +39,10 @@ function scrollStorageKey() {
 }
 
 function saveCurrentScroll() {
-  if (isRestoringScroll) return;
+  if (!bootReady || pendingScrollRestore || isRestoringScroll) return;
   try {
-    sessionStorage.setItem(scrollStorageKey(), String(Math.round(window.scrollY || 0)));
+    const y = Math.round(window.scrollY || document.documentElement.scrollTop || 0);
+    sessionStorage.setItem(scrollStorageKey(), String(y));
   } catch {}
 }
 
@@ -63,16 +65,20 @@ function restoreSavedScroll() {
   isRestoringScroll = true;
   const startedAt = Date.now();
   const stopOnUserInput = () => cancelScrollRestore();
+  const stopOnScrollKey = (e) => {
+    if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) {
+      cancelScrollRestore();
+    }
+  };
   window.addEventListener('wheel', stopOnUserInput, { passive: true, once: true });
   window.addEventListener('touchstart', stopOnUserInput, { passive: true, once: true });
-  window.addEventListener('keydown', stopOnUserInput, { passive: true, once: true });
+  window.addEventListener('pointerdown', stopOnUserInput, { passive: true, once: true });
+  window.addEventListener('keydown', stopOnScrollKey);
 
   const apply = () => {
     if (!isRestoringScroll) return;
     window.scrollTo({ top: saved, behavior: 'instant' });
-    const reached = Math.abs(window.scrollY - saved) <= 3;
-    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    if ((reached && maxScroll >= saved) || Date.now() - startedAt > 1600) {
+    if (Date.now() - startedAt >= 1800) {
       cancelScrollRestore();
     }
   };
@@ -82,14 +88,18 @@ function restoreSavedScroll() {
     ro = new ResizeObserver(() => apply());
     ro.observe(document.body);
   }
-  const timers = [0, 60, 150, 320, 650, 1100, 1600].map(ms => setTimeout(apply, ms));
+  const onMediaLoad = () => apply();
+  document.addEventListener('load', onMediaLoad, true);
+  const timers = [0, 50, 140, 320, 650, 1100, 1800].map(ms => setTimeout(apply, ms));
 
   scrollRestoreCancel = () => {
     timers.forEach(clearTimeout);
     if (ro) ro.disconnect();
+    document.removeEventListener('load', onMediaLoad, true);
     window.removeEventListener('wheel', stopOnUserInput);
     window.removeEventListener('touchstart', stopOnUserInput);
-    window.removeEventListener('keydown', stopOnUserInput);
+    window.removeEventListener('pointerdown', stopOnUserInput);
+    window.removeEventListener('keydown', stopOnScrollKey);
   };
   requestAnimationFrame(apply);
 }
@@ -1744,12 +1754,6 @@ function renderArticleView({ post, prev = null, next = null, related = [], isPre
       openLightbox(img.src, figCap);
     });
   });
-
-  if (pendingScrollRestore) {
-    restoreSavedScroll();
-  } else {
-    window.scrollTo({ top: 0, behavior: 'instant' });
-  }
 }
 
 function renderPreview() {
@@ -2037,9 +2041,10 @@ async function router({ restoreScroll = false } = {}) {
   }
 
   if (pendingScrollRestore) {
-    restoreSavedScroll();
     pendingScrollRestore = false;
-  } else if (clean === '/' || clean.startsWith('/tag')) {
+    restoreSavedScroll();
+  } else {
+    cancelScrollRestore();
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 }
@@ -2116,6 +2121,7 @@ window.addEventListener('popstate', () => {
 
 (async () => {
   await loadSite();
-  await router({ restoreScroll: true });
   window.GPTheme.apply();
+  await router({ restoreScroll: true });
+  bootReady = true;
 })();
