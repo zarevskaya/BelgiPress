@@ -109,19 +109,32 @@ function uploadMediaWithProgress(file, onProgress, onAbortRef) {
 }
 
 function openVideoPreviewModal(url, title) {
+  document.querySelectorAll('.gp-video-preview-modal').forEach(el => {
+    const v = el.querySelector('video');
+    if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+    el.remove();
+  });
   const backdrop = document.createElement('div');
-  backdrop.className = 'modal-backdrop';
+  backdrop.className = 'gp-modal-backdrop gp-video-preview-modal';
+  backdrop.style.cssText = 'position:fixed;inset:0;z-index:2100;background:rgba(0,0,0,0.78);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px;';
   backdrop.innerHTML = `
-    <div class="modal" style="max-width:860px;width:94vw;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;">
+    <div class="card" style="width:min(880px,94vw);max-height:90vh;display:flex;flex-direction:column;gap:12px;padding:18px;margin:0;box-shadow:0 24px 64px rgba(0,0,0,0.6);">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
         <h3 style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;">${esc(title || 'Aperçu vidéo')}</h3>
         <button type="button" class="btn btn-sm" id="vpClose">✕</button>
       </div>
-      <video src="${esc(url)}" controls autoplay playsinline style="width:100%;max-height:70vh;border-radius:8px;background:#000;display:block;"></video>
+      <video src="${esc(url)}" controls autoplay playsinline style="width:100%;max-height:72vh;border-radius:8px;background:#000;display:block;"></video>
     </div>
   `;
   document.body.appendChild(backdrop);
-  const close = () => backdrop.remove();
+  const close = () => {
+    const v = backdrop.querySelector('video');
+    if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+    document.removeEventListener('keydown', onKey);
+    backdrop.remove();
+  };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
   backdrop.querySelector('#vpClose').onclick = close;
 }
@@ -349,7 +362,7 @@ function renderShell() {
         <div class="admin-sidebar-footer">
           <a href="/" class="btn btn-sm" target="_blank" rel="noopener">Voir le site ↗</a>
           <button class="btn btn-ghost btn-sm" id="logoutBtn" style="justify-content:flex-start;">Déconnexion (${esc(currentUser?.name || 'Admin')})</button>
-          <span style="padding:4px 8px;">BelgiPress v1.0.0</span>
+          <span style="padding:4px 8px;">BelgiPress v1.1.0</span>
         </div>
       </aside>
       <main class="admin-main" id="adminMain"></main>
