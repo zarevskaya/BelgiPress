@@ -171,6 +171,57 @@
     return `${(n / (1024 * 1024)).toFixed(1)} Mo`;
   }
 
+  function getFileFormatMeta(urlOrName) {
+    const clean = String(urlOrName || '').split('?')[0].toLowerCase();
+    let ext = '';
+    if (clean.endsWith('.tar.gz')) ext = 'tar.gz';
+    else {
+      const m = clean.match(/\.([a-z0-9]{1,8})$/);
+      ext = m ? m[1] : '';
+    }
+    const label = (ext || 'file').toUpperCase();
+    if (ext === 'pdf') {
+      return {
+        ext: label, kind: 'pdf',
+        svg: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15h1.5a1.5 1.5 0 0 0 0-3H9v5"/></svg>'
+      };
+    }
+    if (['zip', 'tar', 'gz', 'tgz', 'tar.gz', '7z', 'xz', 'bz2'].includes(ext)) {
+      return {
+        ext: label, kind: 'archive',
+        svg: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>'
+      };
+    }
+    if (['yml', 'yaml', 'json', 'toml', 'ini', 'conf', 'xml'].includes(ext)) {
+      return {
+        ext: label, kind: 'config',
+        svg: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/></svg>'
+      };
+    }
+    if (ext === 'sh') {
+      return {
+        ext: label, kind: 'shell',
+        svg: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>'
+      };
+    }
+    if (['xlsx', 'xls', 'ods', 'csv'].includes(ext)) {
+      return {
+        ext: label, kind: 'sheet',
+        svg: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>'
+      };
+    }
+    if (['docx', 'doc', 'odt', 'md', 'txt', 'epub'].includes(ext)) {
+      return {
+        ext: label, kind: 'doc',
+        svg: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>'
+      };
+    }
+    return {
+      ext: label, kind: 'other',
+      svg: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>'
+    };
+  }
+
   class BelgiPressEditor {
     constructor(hostEl, options = {}) {
       this.host = hostEl;
@@ -577,6 +628,22 @@
           this._openGalleryModal(null, el);
         });
         tools.appendChild(addBtn);
+      }
+
+      if (el.classList.contains('kg-file-card')) {
+        el.contentEditable = 'false';
+        this._decorateFileCard(el);
+        const editFileBtn = document.createElement('button');
+        editFileBtn.type = 'button';
+        editFileBtn.className = 'gp-card-tool-btn';
+        editFileBtn.title = 'Modifier le titre, la description ou la miniature';
+        editFileBtn.textContent = 'Éditer';
+        editFileBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this._openFileEditModal(el);
+        });
+        tools.appendChild(editFileBtn);
       }
 
       if (el.classList.contains('kg-html-card')) {
@@ -1696,16 +1763,44 @@
       }
     }
 
-    _createFileCard(url, title, sizeStr = '') {
+    _decorateFileCard(card) {
+      const link = card.querySelector('.kg-file-card-container');
+      if (!link) return;
+      const url = link.getAttribute('href') || '';
+      const dl = link.getAttribute('download') || '';
+      const meta = getFileFormatMeta(dl || url);
+      let iconWrap = link.querySelector('.kg-file-card-icon');
+      const thumbImg = link.querySelector('.kg-file-card-thumb');
+      if (!thumbImg) {
+        if (!iconWrap) {
+          iconWrap = document.createElement('div');
+          link.prepend(iconWrap);
+        }
+        iconWrap.className = `kg-file-card-icon kg-file-type-${meta.kind}`;
+        iconWrap.innerHTML = `${meta.svg}<span class="kg-file-card-ext-mini">${escHtml(meta.ext.slice(0, 5))}</span>`;
+      }
+    }
+
+    _createFileCard(url, title, sizeStr = '', caption = '', thumbUrl = '') {
       const card = document.createElement('div');
       card.className = 'kg-card kg-file-card';
       card.contentEditable = 'false';
       const dlName = (title || url.split('/').pop() || 'fichier').replace(/[^a-zA-Z0-9._ -]/g, '_');
+      const meta = getFileFormatMeta(dlName || url);
+      const visualHtml = thumbUrl
+        ? `<div class="kg-file-card-icon has-thumb"><img src="${escHtml(thumbUrl)}" alt="" class="kg-file-card-thumb"></div>`
+        : `<div class="kg-file-card-icon kg-file-type-${meta.kind}"></div>`;
+      const metaParts = [
+        `<span class="kg-file-card-ext kg-file-type-${meta.kind}">${escHtml(meta.ext)}</span>`,
+        sizeStr ? `<span class="kg-file-card-filesize">${escHtml(sizeStr)}</span>` : ''
+      ].filter(Boolean).join('');
       card.innerHTML = `
         <a class="kg-file-card-container" href="${escHtml(url)}" download="${escHtml(dlName)}">
+          ${visualHtml}
           <div class="kg-file-card-contents">
             <div class="kg-file-card-title">${escHtml(title || dlName)}</div>
-            ${sizeStr ? `<div class="kg-file-card-metadata"><span class="kg-file-card-filesize">${escHtml(sizeStr)}</span></div>` : ''}
+            ${caption ? `<div class="kg-file-card-caption">${escHtml(caption)}</div>` : ''}
+            <div class="kg-file-card-metadata">${metaParts}</div>
           </div>
           <span class="kg-file-card-cta">Télécharger ↓</span>
         </a>
@@ -1714,9 +1809,80 @@
       return card;
     }
 
+    _openFileEditModal(cardEl) {
+      const link = cardEl.querySelector('.kg-file-card-container');
+      if (!link) return;
+      const curUrl = link.getAttribute('href') || '';
+      const curTitle = cardEl.querySelector('.kg-file-card-title')?.textContent?.trim() || '';
+      const curCaption = cardEl.querySelector('.kg-file-card-caption')?.textContent?.trim() || '';
+      const curSize = cardEl.querySelector('.kg-file-card-filesize')?.textContent?.trim() || '';
+      let nextThumb = cardEl.querySelector('.kg-file-card-thumb')?.getAttribute('src') || '';
+
+      this._openModal('Modifier la tuile fichier', `
+        <div class="form-group">
+          <label>Nom affiché</label>
+          <input type="text" class="input" id="gpFileEditTitle" value="${escHtml(curTitle)}">
+        </div>
+        <div class="form-group">
+          <label>Description / texte (optionnel)</label>
+          <input type="text" class="input" id="gpFileEditCaption" value="${escHtml(curCaption)}" placeholder="Ex. Stack Docker prête à l'emploi...">
+        </div>
+        <div class="form-group">
+          <label>Miniature / icône personnalisée (optionnel)</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <span class="btn btn-sm gp-file-trigger">
+              Téléverser une image
+              <input type="file" id="gpFileEditThumbUp" accept="image/*" class="gp-file-overlay-input">
+            </span>
+            <button type="button" class="btn btn-sm" id="gpFileEditThumbLib">Médiathèque</button>
+            <button type="button" class="btn btn-sm btn-danger ${nextThumb ? '' : 'hidden'}" id="gpFileEditThumbClear">Icône auto</button>
+          </div>
+          <div id="gpFileEditThumbPrev" class="gp-poster-preview ${nextThumb ? '' : 'hidden'}" style="margin-top:8px;">
+            ${nextThumb ? `<img src="${escHtml(nextThumb)}" alt="Miniature">` : ''}
+          </div>
+        </div>
+      `, () => {
+        const newTitle = document.getElementById('gpFileEditTitle').value.trim() || curTitle;
+        const newCaption = document.getElementById('gpFileEditCaption').value.trim();
+        const rebuilt = this._createFileCard(curUrl, newTitle, curSize, newCaption, nextThumb);
+        cardEl.replaceWith(rebuilt);
+        this.onChange();
+        this.onToast('Tuile fichier mise à jour.');
+      });
+
+      const prev = document.getElementById('gpFileEditThumbPrev');
+      const clearBtn = document.getElementById('gpFileEditThumbClear');
+      const setThumb = (u) => {
+        nextThumb = u || '';
+        if (nextThumb) {
+          prev.innerHTML = `<img src="${escHtml(nextThumb)}" alt="Miniature">`;
+          prev.classList.remove('hidden');
+          clearBtn.classList.remove('hidden');
+        } else {
+          prev.innerHTML = '';
+          prev.classList.add('hidden');
+          clearBtn.classList.add('hidden');
+        }
+      };
+      document.getElementById('gpFileEditThumbUp')?.addEventListener('change', async (e) => {
+        const f = e.target.files?.[0];
+        if (!f || !this.uploadImage) return;
+        try {
+          const u = await this.uploadImage(f);
+          setThumb(u);
+          this.onToast('Miniature chargée.');
+        } catch (err) { this.onToast(err.message, 'error'); }
+      });
+      document.getElementById('gpFileEditThumbLib')?.addEventListener('click', () => {
+        if (this.pickMedia) this.pickMedia((u) => setThumb(u));
+      });
+      clearBtn?.addEventListener('click', () => setThumb(''));
+    }
+
     _openFileInsertModal(targetBlock) {
       let chosenFile = null;
       let chosenUrl = '';
+      let chosenThumb = '';
 
       this._openModal('Joindre un fichier', `
         <div class="gp-video-dropzone gp-file-trigger" id="gpFileDrop">
@@ -1733,21 +1899,39 @@
           <label>Nom affiché (optionnel)</label>
           <input type="text" class="input" id="gpFileTitle" placeholder="Ex. docker-compose.yml ou Guide d'installation.pdf">
         </div>
+        <div class="form-group">
+          <label>Description / texte (optionnel)</label>
+          <input type="text" class="input" id="gpFileCaption" placeholder="Ex. Stack complète prête à l'emploi avec variables .env">
+        </div>
+        <div class="form-group">
+          <label>Image / icône personnalisée (optionnel — sinon icône auto selon le format)</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <span class="btn btn-sm gp-file-trigger">
+              Téléverser une image
+              <input type="file" id="gpFileThumbInput" accept="image/*" class="gp-file-overlay-input">
+            </span>
+            <button type="button" class="btn btn-sm" id="gpFileThumbLib">Médiathèque</button>
+            <button type="button" class="btn btn-sm hidden" id="gpFileThumbClear">Retirer</button>
+          </div>
+          <div id="gpFileThumbPrev" class="gp-poster-preview hidden" style="margin-top:8px;"></div>
+        </div>
       `, async () => {
         if (!chosenFile && !chosenUrl) {
           this.onToast('Sélectionnez un fichier à téléverser ou depuis la médiathèque.', 'error');
           return false;
         }
         const customTitle = (document.getElementById('gpFileTitle')?.value || '').trim();
+        const customCaption = (document.getElementById('gpFileCaption')?.value || '').trim();
         if (chosenUrl) {
           const fname = customTitle || decodeURIComponent((chosenUrl.split('/').pop() || 'fichier').split('?')[0]);
-          const card = this._createFileCard(chosenUrl, fname, 'Fichier joint');
+          const card = this._createFileCard(chosenUrl, fname, '', customCaption, chosenThumb);
           this._insertNodeAtBlock(card, targetBlock);
           this.onToast('Fichier joint inséré.');
           return true;
         }
         const fileToUpload = chosenFile;
-        setTimeout(() => this._insertUploadedAttachment(fileToUpload, targetBlock, customTitle), 0);
+        const thumbToUse = chosenThumb;
+        setTimeout(() => this._insertUploadedAttachment(fileToUpload, targetBlock, customTitle, customCaption, thumbToUse), 0);
         return true;
       });
 
@@ -1756,6 +1940,21 @@
       const label = document.getElementById('gpFileLabel');
       const libHint = document.getElementById('gpFileLibHint');
       const titleInput = document.getElementById('gpFileTitle');
+      const thumbPrev = document.getElementById('gpFileThumbPrev');
+      const thumbClear = document.getElementById('gpFileThumbClear');
+
+      const setThumb = (u) => {
+        chosenThumb = u || '';
+        if (chosenThumb) {
+          thumbPrev.innerHTML = `<img src="${escHtml(chosenThumb)}" alt="Miniature">`;
+          thumbPrev.classList.remove('hidden');
+          thumbClear.classList.remove('hidden');
+        } else {
+          thumbPrev.innerHTML = '';
+          thumbPrev.classList.add('hidden');
+          thumbClear.classList.add('hidden');
+        }
+      };
 
       const pickLocal = (f) => {
         if (!f) return;
@@ -1789,9 +1988,22 @@
           if (!titleInput.value.trim()) titleInput.value = fname;
         });
       });
+      document.getElementById('gpFileThumbInput')?.addEventListener('change', async (e) => {
+        const f = e.target.files?.[0];
+        if (!f || !this.uploadImage) return;
+        try {
+          const u = await this.uploadImage(f);
+          setThumb(u);
+          this.onToast('Miniature prête.');
+        } catch (err) { this.onToast(err.message, 'error'); }
+      });
+      document.getElementById('gpFileThumbLib')?.addEventListener('click', () => {
+        if (this.pickMedia) this.pickMedia((u) => setThumb(u));
+      });
+      thumbClear?.addEventListener('click', () => setThumb(''));
     }
 
-    async _insertUploadedAttachment(file, targetBlock = null, customTitle = '') {
+    async _insertUploadedAttachment(file, targetBlock = null, customTitle = '', customCaption = '', thumbUrl = '') {
       if (!this.uploadFile) return;
       const totalStr = formatFileSize(file.size);
       const progressCard = document.createElement('div');
@@ -1829,7 +2041,7 @@
           },
           (fn) => { abortFn = fn; }
         );
-        const card = this._createFileCard(url, customTitle || file.name, totalStr);
+        const card = this._createFileCard(url, customTitle || file.name, totalStr, customCaption, thumbUrl);
         progressCard.replaceWith(card);
         this._focusAfterNode(card);
         this.onChange();
