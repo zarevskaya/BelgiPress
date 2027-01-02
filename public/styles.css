@@ -614,7 +614,16 @@ code, pre { font-family: var(--mono); }
   overflow: hidden;
   border: 1px solid var(--border);
 }
-.article-feature-img img { width: 100%; display: block; }
+.article-feature-img img {
+  width: 100%;
+  max-height: 440px;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+@media (max-width: 640px) {
+  .article-feature-img img { max-height: 280px; }
+}
 .article-feature-img figcaption {
   padding: 10px 14px;
   font-size: 13px;
