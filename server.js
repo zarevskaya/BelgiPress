@@ -2086,9 +2086,11 @@ app.post('/api/admin/import/covers', requireAuth, importUpload.single('coversZip
     }
 
     const updateStmt = db.prepare("UPDATE posts SET feature_image = ?, updated_at = datetime('now') WHERE slug = ?");
+    const seriesStmt = db.prepare("UPDATE posts SET series_slug = ?, series_title = ?, series_order = ?, updated_at = datetime('now') WHERE slug = ? AND type = 'post'");
     const existsStmt = db.prepare('SELECT id FROM posts WHERE slug = ?');
 
     let updated = 0;
+    let seriesUpdated = 0;
     let uploadedFiles = 0;
     const missingSlugs = [];
     const skippedFiles = [];
@@ -2122,10 +2124,22 @@ app.post('/api/admin/import/covers', requireAuth, importUpload.single('coversZip
         updateStmt.run(savedMap.get(safeName), slug);
         updated++;
       }
+
+      if (Array.isArray(parsed?.series)) {
+        for (const item of parsed.series) {
+          const slug = String(item?.slug || '').trim();
+          const sSlug = String(item?.series_slug || '').trim();
+          const sTitle = String(item?.series_title || '').trim();
+          const sOrder = Math.max(0, parseInt(item?.series_order, 10) || 0);
+          if (!slug || !sSlug) continue;
+          const r = seriesStmt.run(sSlug, sTitle || sSlug, sOrder, slug);
+          seriesUpdated += r.changes;
+        }
+      }
     });
     tx();
 
-    res.json({ ok: true, updated, uploadedFiles, missingSlugs, skippedFiles });
+    res.json({ ok: true, updated, seriesUpdated, uploadedFiles, missingSlugs, skippedFiles });
   } catch (err) {
     res.status(500).json({ error: 'Erreur lors de l\'import des couvertures : ' + (err.message || 'erreur interne') });
   } finally {

@@ -2381,7 +2381,7 @@ async function renderImportGhost(main) {
         coversImportResult.classList.remove('hidden');
         coversImportResult.innerHTML = `
           <strong>Pack importé avec succès !</strong><br>
-          ${d.updated} article(s) mis à jour · ${d.uploadedFiles} image(s) ajoutée(s).
+          ${d.updated} couverture(s) mise(s) à jour · ${d.uploadedFiles} image(s) ajoutée(s)${d.seriesUpdated ? ` · ${d.seriesUpdated} article(s) relié(s) à leurs séries` : ''}.
           ${d.missingSlugs?.length ? `<div class="muted" style="margin-top:6px;">Slugs non trouvés (${d.missingSlugs.length}) : ${esc(d.missingSlugs.join(', '))}</div>` : ''}
         `;
         showToast(`${d.updated} couverture(s) mise(s) à jour`, 'success');
