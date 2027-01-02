@@ -5035,6 +5035,177 @@ html[data-site-theme][data-hero-bg="matrix"] .site-hero {
   border-radius: 10px;
 }
 
+/* ==================== APP DIRECTORY (CATALOGUE D'APPLICATIONS) ==================== */
+.app-dir-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 22px 0 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md, 14px);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  position: sticky;
+  top: 72px;
+  z-index: 12;
+  backdrop-filter: blur(10px);
+}
+.app-dir-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 260px;
+  min-width: 0;
+  color: var(--text-muted);
+}
+.app-dir-search-wrap svg {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+  opacity: 0.7;
+}
+.app-dir-search-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 34px 0 36px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, var(--bg));
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.app-dir-search-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.app-dir-clear {
+  position: absolute;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+.app-dir-clear:hover { color: var(--text); background: var(--surface-hover); }
+.app-dir-stats {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.article-content h2.app-dir-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 28px;
+  margin-bottom: 14px;
+  font-size: 20px;
+}
+.app-dir-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-2, var(--surface-hover));
+  border: 1px solid var(--border);
+}
+.app-dir-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(114px, 1fr));
+  gap: 12px;
+  margin: 0 0 20px;
+}
+.article-content .app-dir-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 14px 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  text-align: center;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+.article-content .app-dir-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  background: var(--surface-hover);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  text-decoration: none;
+}
+.app-dir-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 13px;
+  background: var(--surface-2, var(--bg));
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px;
+  flex-shrink: 0;
+}
+.article-content .app-dir-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  margin: 0;
+  border-radius: 6px;
+  display: block;
+}
+.app-dir-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.app-dir-empty {
+  text-align: center;
+  padding: 36px 20px;
+  color: var(--text-muted);
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  margin: 18px 0;
+  font-size: 14px;
+}
+@media (max-width: 640px) {
+  .app-dir-grid {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 9px;
+  }
+  .article-content .app-dir-tile { padding: 11px 7px 10px; gap: 7px; }
+  .app-dir-icon { width: 46px; height: 46px; padding: 6px; }
+  .app-dir-name { font-size: 12px; }
+  .app-dir-toolbar { top: 62px; }
+}
+
 /* ==================== ARTICLE READING SHEET (STYLE BELGINUX) ==================== */
 html[data-article-surface="sheet"] .article-layout {
   grid-template-columns: minmax(0, 840px) 260px;

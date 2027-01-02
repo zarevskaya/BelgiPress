@@ -1661,6 +1661,137 @@ function enhanceFileCards(container) {
   });
 }
 
+// ==================== APP DIRECTORY (CATALOGUE D'ICÔNES) ====================
+
+function enhanceAppDirectory(container) {
+  if (!container) return;
+  const candidateGrids = Array.from(container.querySelectorAll('div.kg-width-wide, div[style*="grid-template-columns"]'))
+    .filter(div => {
+      const figs = div.querySelectorAll(':scope > figure.kg-image-card');
+      if (!figs.length) return false;
+      const linked = Array.from(figs).filter(f => f.querySelector('a[href] img'));
+      return linked.length >= Math.max(1, Math.floor(figs.length * 0.7));
+    });
+
+  if (candidateGrids.length < 2) return;
+
+  const norm = (str) => String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const sections = [];
+  let totalApps = 0;
+
+  candidateGrids.forEach(grid => {
+    // Find closest preceding h2 (skipping whitespace/comments)
+    let prev = grid.previousElementSibling;
+    let heading = null;
+    let hrBefore = null;
+    if (prev && prev.tagName === 'H2') {
+      heading = prev;
+      if (heading.previousElementSibling && heading.previousElementSibling.tagName === 'HR') {
+        hrBefore = heading.previousElementSibling;
+      }
+    }
+    const catName = heading ? heading.textContent.trim() : '';
+    const catNorm = norm(catName);
+
+    grid.removeAttribute('style');
+    grid.classList.remove('kg-width-wide');
+    grid.classList.add('app-dir-grid');
+
+    const tiles = [];
+    Array.from(grid.querySelectorAll(':scope > figure.kg-image-card')).forEach(fig => {
+      const link = fig.querySelector('a[href]');
+      const img = fig.querySelector('img');
+      if (!link || !img) return;
+      const cap = (fig.querySelector('figcaption')?.textContent || img.alt || '').trim();
+      const tile = document.createElement('a');
+      tile.className = 'app-dir-tile';
+      tile.href = link.getAttribute('href') || '#';
+      if (link.target) tile.target = link.target;
+      if (link.rel) tile.rel = link.rel;
+      tile.dataset.search = `${norm(cap)} ${catNorm}`;
+      tile.innerHTML = `
+        <span class="app-dir-icon">
+          <img src="${esc(img.getAttribute('src') || '')}" alt="${esc(cap)}" loading="lazy" decoding="async">
+        </span>
+        <span class="app-dir-name">${esc(cap || 'Application')}</span>
+      `;
+      fig.replaceWith(tile);
+      tiles.push(tile);
+      totalApps++;
+    });
+
+    if (heading && tiles.length) {
+      heading.classList.add('app-dir-heading');
+      const badge = document.createElement('span');
+      badge.className = 'app-dir-count';
+      badge.textContent = String(tiles.length);
+      heading.appendChild(badge);
+    }
+
+    sections.push({ grid, heading, hrBefore, tiles, countEl: heading?.querySelector('.app-dir-count') || null });
+  });
+
+  if (!totalApps) return;
+
+  // Insert sleek live search bar before the first category
+  const firstAnchor = sections[0].hrBefore || sections[0].heading || sections[0].grid;
+  const toolbar = document.createElement('div');
+  toolbar.className = 'app-dir-toolbar';
+  toolbar.innerHTML = `
+    <div class="app-dir-search-wrap">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input type="search" id="appDirSearch" class="app-dir-search-input" placeholder="Filtrer parmi ${totalApps} applications (ex. docker, jellyfin, backup)…" autocomplete="off">
+      <button type="button" id="appDirClear" class="app-dir-clear hidden" aria-label="Effacer">✕</button>
+    </div>
+    <span class="app-dir-stats" id="appDirStats">${totalApps} applications · ${sections.length} catégories</span>
+  `;
+  const emptyBox = document.createElement('div');
+  emptyBox.className = 'app-dir-empty hidden';
+  emptyBox.textContent = 'Aucune application ne correspond à cette recherche.';
+
+  firstAnchor.parentNode.insertBefore(toolbar, firstAnchor);
+  sections[sections.length - 1].grid.after(emptyBox);
+
+  const input = toolbar.querySelector('#appDirSearch');
+  const clearBtn = toolbar.querySelector('#appDirClear');
+  const statsEl = toolbar.querySelector('#appDirStats');
+
+  function applyFilter() {
+    const q = norm(input.value);
+    clearBtn.classList.toggle('hidden', !q);
+    let visibleApps = 0;
+    let visibleCats = 0;
+    for (const sec of sections) {
+      let secVisible = 0;
+      for (const t of sec.tiles) {
+        const match = !q || t.dataset.search.includes(q);
+        t.classList.toggle('hidden', !match);
+        if (match) secVisible++;
+      }
+      const showSec = secVisible > 0;
+      sec.grid.classList.toggle('hidden', !showSec);
+      if (sec.heading) sec.heading.classList.toggle('hidden', !showSec);
+      if (sec.hrBefore) sec.hrBefore.classList.toggle('hidden', !showSec);
+      if (sec.countEl) sec.countEl.textContent = String(secVisible);
+      if (showSec) {
+        visibleCats++;
+        visibleApps += secVisible;
+      }
+    }
+    statsEl.textContent = q
+      ? `${visibleApps} résultat${visibleApps > 1 ? 's' : ''} · ${visibleCats} catégorie${visibleCats > 1 ? 's' : ''}`
+      : `${totalApps} applications · ${sections.length} catégories`;
+    emptyBox.classList.toggle('hidden', visibleApps > 0);
+  }
+
+  input.addEventListener('input', applyFilter);
+  clearBtn.addEventListener('click', () => {
+    input.value = '';
+    applyFilter();
+    input.focus();
+  });
+}
+
 // ==================== GALLERIES ====================
 
 function enhanceGalleries(container) {
@@ -2083,6 +2214,7 @@ function renderArticleView({ post, prev = null, next = null, related = [], serie
 
   const contentEl = document.getElementById('articleContent');
   const tocEl = document.getElementById('tocSidebar');
+  enhanceAppDirectory(contentEl);
   enhanceMediaCards(contentEl);
   enhanceGalleries(contentEl);
   enhanceFileCards(contentEl);
@@ -2094,7 +2226,7 @@ function renderArticleView({ post, prev = null, next = null, related = [], serie
 
   // Enable Lightbox zoom on article images + hide broken inline images
   appEl.querySelectorAll('.article-content img, .article-feature-img img').forEach(img => {
-    if (img.closest('.kg-bookmark-card') || img.closest('.gh-repo-card')) return;
+    if (img.closest('.kg-bookmark-card') || img.closest('.gh-repo-card') || img.closest('.app-dir-grid')) return;
     if (!img.hasAttribute('fetchpriority')) {
       img.loading = 'lazy';
       img.decoding = 'async';
