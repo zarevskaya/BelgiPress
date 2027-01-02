@@ -172,6 +172,9 @@ function initDb() {
   if (!userCols.includes('totp_recovery_codes')) {
     db.exec('ALTER TABLE users ADD COLUMN totp_recovery_codes TEXT');
   }
+  if (!userCols.includes('disabled')) {
+    db.exec('ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0');
+  }
 
   // Default settings
   const defaults = {

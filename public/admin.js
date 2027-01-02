@@ -1546,17 +1546,46 @@ async function renderAuthors(main) {
           </div>
 
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <button type="submit" class="btn btn-primary btn-sm">Enregistrer le profil</button>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button type="submit" class="btn btn-primary btn-sm">Enregistrer le profil</button>
+              ${a.disabled ? '<span class="badge badge-warning">Accès désactivé</span>' : ''}
+            </div>
             ${currentUser?.role === 'admin' && a.id !== currentUser?.id ? `
-              <button type="button" class="btn btn-danger btn-sm author-del-btn" data-del-author-id="${esc(a.id)}" data-del-author-name="${esc(a.name)}" data-del-author-email="${esc(a.email)}" data-del-author-posts="${a.post_count || 0}">
-                Supprimer ce compte
-              </button>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm author-toggle-btn" data-toggle-author-id="${esc(a.id)}" data-toggle-disabled="${a.disabled ? '0' : '1'}" data-toggle-name="${esc(a.name)}">
+                  ${a.disabled ? 'Réactiver l\'accès' : 'Désactiver l\'accès'}
+                </button>
+                <button type="button" class="btn btn-danger btn-sm author-del-btn" data-del-author-id="${esc(a.id)}" data-del-author-name="${esc(a.name)}" data-del-author-email="${esc(a.email)}" data-del-author-posts="${a.post_count || 0}">
+                  Supprimer ce compte
+                </button>
+              </div>
             ` : ''}
           </div>
         </form>
       `).join('')}
     </div>
   `;
+
+  main.querySelectorAll('.author-toggle-btn').forEach(btn => {
+    btn.onclick = async () => {
+      const targetId = btn.dataset.toggleAuthorId;
+      const disable = btn.dataset.toggleDisabled === '1';
+      const name = btn.dataset.toggleName;
+      if (disable && !confirm(`Désactiver l'accès de « ${name} » ? Son profil et ses articles resteront visibles, mais il ne pourra plus se connecter.`)) {
+        return;
+      }
+      try {
+        await api(`/api/admin/authors/${encodeURIComponent(targetId)}/status`, {
+          method: 'POST',
+          body: JSON.stringify({ disabled: disable })
+        });
+        showToast(disable ? `Accès désactivé pour « ${name} ».` : `Accès réactivé pour « ${name} ».`);
+        renderAuthors(main);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+  });
 
   main.querySelectorAll('.author-del-btn').forEach(btn => {
     btn.onclick = () => {

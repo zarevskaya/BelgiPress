@@ -370,13 +370,13 @@ function getSessionUser(req) {
   if (!token) return null;
   const row = db.prepare(`
     SELECT u.id, u.name, u.slug, u.email, u.role, u.profile_image, u.bio,
-           u.totp_enabled, u.totp_recovery_codes, s.expires_at
+           u.totp_enabled, u.totp_recovery_codes, u.disabled, s.expires_at
     FROM sessions s
     JOIN users u ON u.id = s.user_id
     WHERE s.token = ?
   `).get(token);
   if (!row) return null;
-  if (new Date(row.expires_at) < new Date()) {
+  if (row.disabled || new Date(row.expires_at) < new Date()) {
     db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
     return null;
   }
@@ -470,6 +470,9 @@ app.post('/api/auth/login', (req, res) => {
     recordFailedLogin(ip);
     return res.status(401).json({ error: 'Identifiants invalides.' });
   }
+  if (user.disabled) {
+    return res.status(403).json({ error: 'Ce compte est désactivé. Contactez un administrateur.' });
+  }
   loginAttempts.delete(ip);
   if (user.totp_enabled && user.totp_secret) {
     const challengeToken = crypto.randomBytes(32).toString('hex');
@@ -500,6 +503,10 @@ app.post('/api/auth/login/2fa', (req, res) => {
   if (!user || !user.totp_enabled || !user.totp_secret) {
     pending2faChallenges.delete(String(challengeToken || ''));
     return res.status(401).json({ error: 'Compte invalide.' });
+  }
+  if (user.disabled) {
+    pending2faChallenges.delete(String(challengeToken || ''));
+    return res.status(403).json({ error: 'Ce compte est désactivé. Contactez un administrateur.' });
   }
   const okTotp = verifyTotpCode(user.totp_secret, code);
   const okRecovery = !okTotp && verifyAndConsumeRecoveryCode(user, code);
@@ -1484,7 +1491,7 @@ app.delete('/api/admin/tags/:id', requireAuth, (req, res) => {
 // Authors list & profile update
 app.get('/api/admin/authors', requireAuth, (req, res) => {
   const authors = db.prepare(`
-    SELECT u.id, u.name, u.slug, u.email, u.profile_image, u.bio, u.website, u.role,
+    SELECT u.id, u.name, u.slug, u.email, u.profile_image, u.bio, u.website, u.role, u.disabled,
            COUNT(pa.post_id) as post_count
     FROM users u
     LEFT JOIN posts_authors pa ON pa.author_id = u.id
@@ -1558,6 +1565,32 @@ app.delete('/api/admin/authors/:id', requireAuth, (req, res) => {
 
   const reassignedPosts = removeAuthorTx();
   res.json({ ok: true, reassignedPosts });
+});
+
+app.post('/api/admin/authors/:id/status', requireAuth, (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Seul un administrateur peut modifier l\'accès d\'un compte.' });
+  }
+  const target = db.prepare('SELECT id, role, disabled FROM users WHERE id = ?').get(req.params.id);
+  if (!target) return res.status(404).json({ error: 'Compte introuvable.' });
+  const nextDisabled = req.body?.disabled ? 1 : 0;
+
+  if (nextDisabled && target.id === req.user.id) {
+    return res.status(400).json({ error: 'Vous ne pouvez pas désactiver votre propre compte connecté.' });
+  }
+  if (nextDisabled && target.role === 'admin') {
+    const activeAdmins = db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'admin' AND COALESCE(disabled, 0) = 0").get().c;
+    if (activeAdmins <= 1) {
+      return res.status(400).json({ error: 'Impossible de désactiver le dernier administrateur actif.' });
+    }
+  }
+
+  db.prepare('UPDATE users SET disabled = ?, updated_at = ? WHERE id = ?')
+    .run(nextDisabled, new Date().toISOString(), target.id);
+  if (nextDisabled) {
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id);
+  }
+  res.json({ ok: true, disabled: Boolean(nextDisabled) });
 });
 
 // Settings
@@ -1975,6 +2008,10 @@ app.delete('/api/admin/redirects/:id', requireAuth, (req, res) => {
 app.get([ADMIN_PATH, `${ADMIN_PATH}/*`], (req, res) => {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; frame-src https:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+  );
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
 });
 
