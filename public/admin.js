@@ -1896,6 +1896,12 @@ async function renderSettings(main) {
     { id: 'wide', label: 'Large' }
   ];
 
+  const videoSizeChoices = [
+    { id: 'compact', label: 'Compacte (65%)' },
+    { id: 'regular', label: 'Adaptée à l\'article' },
+    { id: 'wide', label: 'Large / Cinéma' }
+  ];
+
   const pageBgChoices = [
     { id: 'solid', name: 'Uni (sans motif)' },
     { id: 'noise', name: 'Grain mat' },
@@ -2097,6 +2103,15 @@ async function renderSettings(main) {
                   <button type="button" class="preset-pill-btn ${(activePreset.reading_width || 'balanced') === rw.id ? 'active' : ''}" data-preset-reading-width="${rw.id}">${esc(rw.label)}</button>
                 `).join('')}
               </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Taille par défaut du lecteur vidéo <span class="muted" style="font-weight:400;">(surchargeable par vidéo dans l'éditeur)</span></label>
+            <div class="preset-pill-row">
+              ${videoSizeChoices.map(vs => `
+                <button type="button" class="preset-pill-btn ${(activePreset.video_size || 'regular') === vs.id ? 'active' : ''}" data-preset-video-size="${vs.id}">${esc(vs.label)}</button>
+              `).join('')}
             </div>
           </div>
 
@@ -2444,7 +2459,8 @@ async function renderSettings(main) {
         cyberBg: merged.hero_bg,
         pageBg: merged.page_bg,
         headerStyle: merged.header_style,
-        readingWidth: merged.reading_width
+        readingWidth: merged.reading_width,
+        videoSize: merged.video_size
       });
       if (toastMsg) showToast(toastMsg);
       renderSettings(main);
@@ -2543,6 +2559,13 @@ async function renderSettings(main) {
     btn.addEventListener('click', () => {
       const rw = readingWidths.find(x => x.id === btn.dataset.presetReadingWidth);
       saveActivePreset({ reading_width: btn.dataset.presetReadingWidth }, `Largeur de lecture « ${rw?.label || btn.dataset.presetReadingWidth} » appliquée.`);
+    });
+  });
+
+  main.querySelectorAll('[data-preset-video-size]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const vs = videoSizeChoices.find(x => x.id === btn.dataset.presetVideoSize);
+      saveActivePreset({ video_size: btn.dataset.presetVideoSize }, `Taille vidéo par défaut « ${vs?.label || btn.dataset.presetVideoSize} » appliquée.`);
     });
   });
 

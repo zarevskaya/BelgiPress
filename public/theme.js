@@ -19,6 +19,7 @@
       page_bg: 'solid',
       header_style: 'glass',
       reading_width: 'balanced',
+      video_size: 'regular',
       carousel_enabled: true
     },
     cyber: {
@@ -37,6 +38,7 @@
       page_bg: 'grid',
       header_style: 'glass',
       reading_width: 'balanced',
+      video_size: 'regular',
       carousel_enabled: true
     },
     minimal: {
@@ -55,6 +57,7 @@
       page_bg: 'solid',
       header_style: 'glass',
       reading_width: 'balanced',
+      video_size: 'regular',
       carousel_enabled: true
     }
   };
@@ -150,6 +153,7 @@
       const pageBg = p.pageBg || def.page_bg || 'solid';
       const headerStyle = p.headerStyle || def.header_style || 'glass';
       const readingWidth = p.readingWidth || def.reading_width || 'balanced';
+      const videoSize = p.videoSize || def.video_size || 'regular';
 
       root.setAttribute('data-site-theme', siteTheme);
       root.setAttribute('data-accent', accent);
@@ -164,6 +168,7 @@
       root.setAttribute('data-page-bg', pageBg);
       root.setAttribute('data-header-style', headerStyle);
       root.setAttribute('data-reading-width', readingWidth);
+      root.setAttribute('data-video-size', videoSize);
 
       if (surfacePalette === 'custom' && /^#[0-9a-f]{6}$/i.test(String(bgCustom || '').trim())) {
         root.style.setProperty('--bg', String(bgCustom).trim());

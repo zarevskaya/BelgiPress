@@ -221,7 +221,8 @@ async function loadSite() {
     cyberBg: preset.hero_bg,
     pageBg: preset.page_bg,
     headerStyle: preset.header_style,
-    readingWidth: preset.reading_width
+    readingWidth: preset.reading_width,
+    videoSize: preset.video_size
   });
 
   // Clean navigation: 6 primary items + "Plus ▾" dropdown for the rest
@@ -405,13 +406,28 @@ function initFeaturedCarousel(total, s) {
   let current = 0;
   let timer = null;
   let paused = false;
+  let settleTimer = null;
+
+  function syncSlideVisibility(settling = false) {
+    slides.forEach((sl, i) => {
+      sl.classList.toggle('is-active', i === current);
+      if (transition === 'slide') {
+        sl.classList.toggle('is-settled-hidden', settling && i !== current);
+      }
+    });
+  }
 
   function goTo(idx) {
+    const prev = current;
     current = (idx + total) % total;
+    clearTimeout(settleTimer);
     if (transition === 'slide') {
-      track.style.transform = `translateX(-${current * 100}%)`;
+      // Reveal transitioning slides before moving, then hide inactive ones after 580ms to prevent 1px sub-pixel bleed
+      slides.forEach((sl, i) => sl.classList.toggle('is-settled-hidden', i !== current && i !== prev));
+      track.style.transform = `translate3d(-${current * 100}%, 0, 0)`;
+      settleTimer = setTimeout(() => syncSlideVisibility(true), 580);
     }
-    slides.forEach((sl, i) => sl.classList.toggle('is-active', i === current));
+    syncSlideVisibility(false);
     dots.forEach((d, i) => {
       d.classList.remove('is-active', 'is-running');
       if (i === current) {
@@ -424,6 +440,9 @@ function initFeaturedCarousel(total, s) {
       counter.textContent = `${String(current + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
     }
   }
+
+  // Initial state: hide non-active slides in slide mode to avoid any 1px sub-pixel edge bleed
+  if (transition === 'slide') syncSlideVisibility(true);
 
   function startTimer() {
     clearInterval(timer);
@@ -1035,18 +1054,21 @@ function formatMediaTime(sec) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-function buildCustomVideoPlayer(src, poster, caption, initialDuration = '') {
+function buildCustomVideoPlayer(src, poster, caption, initialDuration = '', opts = {}) {
   const icoPlay = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
   const icoPause = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1"/><rect x="14" y="4" width="5" height="16" rx="1"/></svg>';
   const icoVol = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
   const icoMute = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+  const icoTheater = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M7 12h10"/></svg>';
   const icoPip = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><rect x="12" y="10" width="8" height="6" rx="1" fill="currentColor"/></svg>';
   const icoFs = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>';
   const icoBack10 = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
   const icoFwd10 = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>';
 
   const fig = document.createElement('figure');
-  fig.className = 'gp-video-card';
+  const widthCls = opts.widthClass ? ` ${opts.widthClass}` : '';
+  const ratioCls = opts.ratioClass ? ` ${opts.ratioClass}` : '';
+  fig.className = `gp-video-card${widthCls}${ratioCls}`;
   fig.innerHTML = `
     <div class="gp-player is-paused" tabindex="0">
       <video playsinline preload="metadata"${poster ? ` poster="${esc(poster)}"` : ''}>
@@ -1082,6 +1104,7 @@ function buildCustomVideoPlayer(src, poster, caption, initialDuration = '') {
               <input type="range" class="gp-vol-slider" min="0" max="1" step="0.05" value="1" aria-label="Volume">
             </div>
             ${document.pictureInPictureEnabled ? `<button type="button" class="gp-pbtn gp-pbtn-pip" aria-label="Picture-in-Picture" title="Mini-lecteur flottant (PiP)">${icoPip}</button>` : ''}
+            <button type="button" class="gp-pbtn gp-pbtn-theater" aria-label="Mode Cinéma / Agrandir" title="Mode Cinéma (T)">${icoTheater}</button>
             <button type="button" class="gp-pbtn gp-pbtn-fs" aria-label="Plein écran" title="Plein écran (F)">${icoFs}</button>
           </div>
         </div>
@@ -1100,6 +1123,7 @@ function buildCustomVideoPlayer(src, poster, caption, initialDuration = '') {
   const btnMute = fig.querySelector('.gp-pbtn-mute');
   const volSlider = fig.querySelector('.gp-vol-slider');
   const btnPip = fig.querySelector('.gp-pbtn-pip');
+  const btnTheater = fig.querySelector('.gp-pbtn-theater');
   const btnFs = fig.querySelector('.gp-pbtn-fs');
   const tCur = fig.querySelector('.gp-t-cur');
   const tDur = fig.querySelector('.gp-t-dur');
@@ -1228,6 +1252,12 @@ function buildCustomVideoPlayer(src, poster, caption, initialDuration = '') {
     } catch { /* ignore */ }
   });
 
+  btnTheater?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isTheater = fig.classList.toggle('gp-video-theater');
+    btnTheater.classList.toggle('is-active', isTheater);
+  });
+
   btnFs.addEventListener('click', (e) => {
     e.stopPropagation();
     toggleFullscreen();
@@ -1254,6 +1284,7 @@ function buildCustomVideoPlayer(src, poster, caption, initialDuration = '') {
     else if (e.key === 'ArrowLeft') { e.preventDefault(); btnBack.click(); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); btnFwd.click(); }
     else if (e.key.toLowerCase() === 'f') { e.preventDefault(); btnFs.click(); }
+    else if (e.key.toLowerCase() === 't') { e.preventDefault(); btnTheater?.click(); }
     else if (e.key.toLowerCase() === 'm') { e.preventDefault(); btnMute.click(); }
   });
 
@@ -1283,7 +1314,9 @@ function enhanceMediaCards(container) {
 
     const durText = fig.querySelector('.kg-video-duration')?.textContent?.trim() || '';
     const caption = fig.querySelector('figcaption')?.innerHTML || '';
-    const playerFig = buildCustomVideoPlayer(src, poster, caption, durText);
+    const widthClass = ['kg-width-compact', 'kg-width-regular', 'kg-width-wide', 'kg-width-full'].find(c => fig.classList.contains(c)) || '';
+    const ratioClass = fig.classList.contains('gp-ratio-auto') ? 'gp-ratio-auto' : '';
+    const playerFig = buildCustomVideoPlayer(src, poster, caption, durText, { widthClass, ratioClass });
     fig.replaceWith(playerFig);
   });
 

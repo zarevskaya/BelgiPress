@@ -468,6 +468,48 @@
       tools.className = 'gp-card-tools';
       tools.contentEditable = 'false';
 
+      if (el.classList.contains('kg-video-card')) {
+        el.contentEditable = 'false';
+        const widths = [
+          { cls: 'kg-width-compact', label: 'S', title: 'Compacte (65%)' },
+          { cls: 'kg-width-regular', label: 'M', title: 'Adaptée à l\'article (100%)' },
+          { cls: 'kg-width-wide', label: 'L', title: 'Large / Cinéma' },
+          { cls: 'kg-width-full', label: 'XL', title: 'Pleine largeur' }
+        ];
+        const curW = widths.find(w => el.classList.contains(w.cls))?.cls || 'kg-width-regular';
+        widths.forEach(w => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `gp-card-tool-btn${curW === w.cls ? ' is-active' : ''}`;
+          b.title = w.title;
+          b.textContent = w.label;
+          b.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            widths.forEach(x => el.classList.remove(x.cls));
+            el.classList.add(w.cls);
+            tools.querySelectorAll('.gp-card-tool-btn[data-vid-w]').forEach(x => x.classList.toggle('is-active', x.dataset.vidW === w.cls));
+            this.onChange();
+          });
+          b.dataset.vidW = w.cls;
+          tools.appendChild(b);
+        });
+        const ratioBtn = document.createElement('button');
+        ratioBtn.type = 'button';
+        ratioBtn.className = `gp-card-tool-btn${el.classList.contains('gp-ratio-auto') ? ' is-active' : ''}`;
+        ratioBtn.title = 'Basculer le ratio (16:9 fixe ou Auto/Vertical)';
+        ratioBtn.textContent = el.classList.contains('gp-ratio-auto') ? 'Auto' : '16:9';
+        ratioBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const isAuto = el.classList.toggle('gp-ratio-auto');
+          ratioBtn.classList.toggle('is-active', isAuto);
+          ratioBtn.textContent = isAuto ? 'Auto' : '16:9';
+          this.onChange();
+        });
+        tools.appendChild(ratioBtn);
+      }
+
       if (el.classList.contains('kg-html-card')) {
         el.contentEditable = 'false';
         const editBtn = document.createElement('button');
