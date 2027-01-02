@@ -423,7 +423,7 @@
       });
 
       // Remove editor-only toolbars, delete buttons, upload placeholders & contenteditable attributes
-      clone.querySelectorAll('.gp-card-del, .gp-card-tools, .gp-upload-progress-card').forEach(el => el.remove());
+      clone.querySelectorAll('.gp-card-del, .gp-card-tools, .gp-upload-progress-card, .gp-gal-img-del').forEach(el => el.remove());
       clone.querySelectorAll('[contenteditable]').forEach(el => el.removeAttribute('contenteditable'));
       clone.querySelectorAll('.gp-editable-card').forEach(el => el.classList.remove('gp-editable-card'));
 
@@ -454,7 +454,7 @@
       });
 
       this.canvas.querySelectorAll('figure.kg-card, div.kg-callout-card, details.kg-toggle-card, div.kg-button-card, div.kg-html-card, div.kg-file-card').forEach(el => {
-        if (el.classList.contains('kg-html-card') || el.classList.contains('kg-file-card') || el.classList.contains('kg-video-card')) {
+        if (el.classList.contains('kg-html-card') || el.classList.contains('kg-file-card') || el.classList.contains('kg-video-card') || el.classList.contains('kg-gallery-card')) {
           el.contentEditable = 'false';
         }
         this._attachCardDelete(el);
@@ -521,6 +521,62 @@
           this._openVideoPosterModal(el, posterBtn);
         });
         tools.appendChild(posterBtn);
+      }
+
+      if (el.classList.contains('kg-gallery-card')) {
+        el.contentEditable = 'false';
+        this._decorateGalleryImages(el);
+
+        const modes = [
+          { cls: '', label: 'Mosaïque', title: 'Mosaïque proportionnelle (style Ghost)' },
+          { cls: 'gp-gallery-grid', label: 'Grille', title: 'Grille uniforme moderne' },
+          { cls: 'gp-gallery-strip', label: 'Strip', title: 'Carrousel horizontal' }
+        ];
+        const curMode = el.classList.contains('gp-gallery-grid') ? 'gp-gallery-grid' : (el.classList.contains('gp-gallery-strip') ? 'gp-gallery-strip' : '');
+        modes.forEach(m => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `gp-card-tool-btn${curMode === m.cls ? ' is-active' : ''}`;
+          b.title = m.title;
+          b.textContent = m.label;
+          b.dataset.galMode = m.cls;
+          b.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            el.classList.remove('gp-gallery-grid', 'gp-gallery-strip');
+            if (m.cls) el.classList.add(m.cls);
+            tools.querySelectorAll('[data-gal-mode]').forEach(x => x.classList.toggle('is-active', x.dataset.galMode === m.cls));
+            this.onChange();
+          });
+          tools.appendChild(b);
+        });
+
+        const wideBtn = document.createElement('button');
+        wideBtn.type = 'button';
+        wideBtn.className = `gp-card-tool-btn${el.classList.contains('kg-width-wide') ? ' is-active' : ''}`;
+        wideBtn.title = 'Basculer largeur normale / large';
+        wideBtn.textContent = el.classList.contains('kg-width-wide') ? 'Large' : 'Normal';
+        wideBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const isWide = el.classList.toggle('kg-width-wide');
+          wideBtn.classList.toggle('is-active', isWide);
+          wideBtn.textContent = isWide ? 'Large' : 'Normal';
+          this.onChange();
+        });
+        tools.appendChild(wideBtn);
+
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'gp-card-tool-btn';
+        addBtn.title = 'Ajouter des photos à cette galerie';
+        addBtn.textContent = '+ Photos';
+        addBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this._openGalleryModal(null, el);
+        });
+        tools.appendChild(addBtn);
       }
 
       if (el.classList.contains('kg-html-card')) {
@@ -1189,8 +1245,7 @@
       }
 
       if (id === 'gallery') {
-        this._pendingBlock = targetBlock;
-        this.fileMulti.click();
+        this._openGalleryModal(targetBlock, null);
         return;
       }
 
@@ -1665,16 +1720,174 @@
       }
     }
 
+    _rebuildGalleryRows(fig, urls) {
+      const container = fig.querySelector('.kg-gallery-container') || (() => {
+        const c = document.createElement('div');
+        c.className = 'kg-gallery-container';
+        fig.prepend(c);
+        return c;
+      })();
+      // Remove any stray direct .kg-gallery-row outside container
+      fig.querySelectorAll(':scope > .kg-gallery-row').forEach(r => r.remove());
+      const rows = [];
+      for (let i = 0; i < urls.length; i += 3) {
+        rows.push(urls.slice(i, i + 3));
+      }
+      container.innerHTML = rows.map(row => `
+        <div class="kg-gallery-row">
+          ${row.map(u => `<div class="kg-gallery-image"><img src="${escHtml(u.src)}" alt="${escHtml(u.alt || '')}"${u.w ? ` width="${u.w}"` : ''}${u.h ? ` height="${u.h}"` : ''}></div>`).join('')}
+        </div>
+      `).join('');
+      this._decorateGalleryImages(fig);
+    }
+
+    _decorateGalleryImages(fig) {
+      fig.querySelectorAll('.kg-gallery-image').forEach(wrap => {
+        if (wrap.querySelector('.gp-gal-img-del')) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'gp-gal-img-del';
+        btn.title = 'Retirer cette photo de la galerie';
+        btn.textContent = '×';
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          wrap.remove();
+          const remaining = Array.from(fig.querySelectorAll('.kg-gallery-image img')).map(img => ({
+            src: img.getAttribute('src') || '',
+            alt: img.getAttribute('alt') || '',
+            w: img.getAttribute('width') || '',
+            h: img.getAttribute('height') || ''
+          })).filter(x => x.src);
+          if (!remaining.length) {
+            fig.remove();
+          } else {
+            this._rebuildGalleryRows(fig, remaining);
+          }
+          this.onChange();
+        });
+        wrap.appendChild(btn);
+      });
+    }
+
+    _openGalleryModal(targetBlock, existingFig = null) {
+      const staged = [];
+      this._openModal(existingFig ? 'Ajouter des photos à la galerie' : 'Créer une galerie d\'images', `
+        <div class="gp-video-dropzone" id="gpGalDrop">
+          <div style="font-size:26px;line-height:1;">🖼️</div>
+          <strong>Glissez plusieurs images ici</strong>
+          <span class="muted" style="font-size:12px;">ou cliquez pour sélectionner (optimisation WebP auto)</span>
+          <input type="file" id="gpGalFiles" accept="image/*" multiple class="hidden">
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin:12px 0;">
+          <button type="button" class="btn btn-sm" id="gpGalPickLib">+ Choisir dans la médiathèque</button>
+          <span class="muted" style="font-size:12px;" id="gpGalCount">0 image prête</span>
+        </div>
+        ${existingFig ? '' : `
+          <div class="form-group">
+            <label>Style de galerie</label>
+            <select class="select" id="gpGalStyle">
+              <option value="">Mosaïque proportionnelle (style Ghost)</option>
+              <option value="gp-gallery-grid">Grille uniforme moderne</option>
+              <option value="gp-gallery-strip">Carrousel horizontal (Filmstrip)</option>
+            </select>
+          </div>
+        `}
+        <div id="gpGalPreviewList" class="gp-gal-stage"></div>
+      `, async () => {
+        if (!staged.length) {
+          this.onToast('Ajoutez au moins une image.', 'error');
+          return false;
+        }
+        if (existingFig) {
+          const cur = Array.from(existingFig.querySelectorAll('.kg-gallery-image img')).map(img => ({
+            src: img.getAttribute('src') || '',
+            alt: img.getAttribute('alt') || '',
+            w: img.getAttribute('width') || '',
+            h: img.getAttribute('height') || ''
+          })).filter(x => x.src);
+          this._rebuildGalleryRows(existingFig, cur.concat(staged));
+          this.onChange();
+          this.onToast(`${staged.length} photo(s) ajoutée(s) à la galerie.`);
+          return true;
+        }
+        const styleCls = document.getElementById('gpGalStyle')?.value || '';
+        const fig = document.createElement('figure');
+        fig.className = `kg-card kg-gallery-card kg-width-wide${styleCls ? ` ${styleCls}` : ''}`;
+        fig.contentEditable = 'false';
+        fig.innerHTML = `<div class="kg-gallery-container"></div><figcaption contenteditable="true" data-placeholder="Ajouter une légende à la galerie..."></figcaption>`;
+        this._rebuildGalleryRows(fig, staged);
+        this._attachCardDelete(fig);
+        this._insertNodeAtBlock(fig, targetBlock);
+        this.onToast(`Galerie créée (${staged.length} photos).`);
+        return true;
+      });
+
+      const drop = document.getElementById('gpGalDrop');
+      const input = document.getElementById('gpGalFiles');
+      const countEl = document.getElementById('gpGalCount');
+      const listEl = document.getElementById('gpGalPreviewList');
+
+      const renderStage = () => {
+        countEl.textContent = `${staged.length} image${staged.length > 1 ? 's' : ''} prête${staged.length > 1 ? 's' : ''}`;
+        listEl.innerHTML = staged.map((it, i) => `
+          <div class="gp-gal-stage-item">
+            <img src="${escHtml(it.src)}" alt="">
+            <button type="button" data-rm-stage="${i}" title="Retirer">×</button>
+          </div>
+        `).join('');
+        listEl.querySelectorAll('[data-rm-stage]').forEach(b => {
+          b.onclick = () => { staged.splice(Number(b.dataset.rmStage), 1); renderStage(); };
+        });
+      };
+
+      const uploadList = async (files) => {
+        if (!files.length || !this.uploadImage) return;
+        this.onToast(`Téléversement de ${files.length} image(s)...`);
+        for (const f of files) {
+          try {
+            const url = await this.uploadImage(f);
+            staged.push({ src: url, alt: f.name.replace(/\.[^.]+$/, '') });
+            renderStage();
+          } catch (err) {
+            this.onToast(err.message || 'Erreur upload image', 'error');
+          }
+        }
+      };
+
+      drop.addEventListener('click', () => input.click());
+      drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('is-dragover'); });
+      drop.addEventListener('dragleave', () => drop.classList.remove('is-dragover'));
+      drop.addEventListener('drop', (e) => {
+        e.preventDefault();
+        drop.classList.remove('is-dragover');
+        uploadList(Array.from(e.dataTransfer?.files || []).filter(f => f.type.startsWith('image/')));
+      });
+      input.addEventListener('change', () => {
+        const files = Array.from(input.files || []);
+        input.value = '';
+        uploadList(files);
+      });
+      document.getElementById('gpGalPickLib')?.addEventListener('click', () => {
+        if (!this.pickMedia) return;
+        this.pickMedia((url) => {
+          staged.push({ src: url, alt: '' });
+          renderStage();
+        });
+      });
+    }
+
     async _insertGallery(files) {
       if (!this.uploadImage) return;
       try {
         this.onToast(`Téléversement de ${files.length} image(s)...`);
         const urls = [];
-        for (const f of files) urls.push(await this.uploadImage(f));
+        for (const f of files) urls.push({ src: await this.uploadImage(f), alt: f.name.replace(/\.[^.]+$/, '') });
         const fig = document.createElement('figure');
-        fig.className = 'kg-card kg-gallery-card';
+        fig.className = 'kg-card kg-gallery-card kg-width-wide';
         fig.contentEditable = 'false';
-        fig.innerHTML = `<div class="kg-gallery-row">${urls.map(u => `<div class="kg-gallery-image"><img src="${escHtml(u)}" alt=""></div>`).join('')}</div>`;
+        fig.innerHTML = `<div class="kg-gallery-container"></div><figcaption contenteditable="true" data-placeholder="Ajouter une légende à la galerie..."></figcaption>`;
+        this._rebuildGalleryRows(fig, urls);
         this._attachCardDelete(fig);
         this._insertNodeAtBlock(fig, this._pendingBlock || this._getCurrentBlock());
         this._pendingBlock = null;

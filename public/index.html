@@ -91,13 +91,19 @@
     </div>
   </div>
 
-  <!-- Image Lightbox -->
+  <!-- Image & Gallery Lightbox -->
   <div id="lightbox" class="lightbox-backdrop hidden" role="dialog" aria-modal="true" aria-label="Aperçu de l'image">
-    <button type="button" class="lightbox-close" id="lightboxClose" aria-label="Fermer">×</button>
+    <div class="lightbox-topbar">
+      <span id="lightboxCounter" class="lightbox-counter hidden"></span>
+      <button type="button" class="lightbox-close" id="lightboxClose" aria-label="Fermer">×</button>
+    </div>
+    <button type="button" class="lightbox-nav lightbox-prev hidden" id="lightboxPrev" aria-label="Image précédente">‹</button>
     <figure class="lightbox-figure">
       <img id="lightboxImg" src="" alt="">
       <figcaption id="lightboxCaption"></figcaption>
     </figure>
+    <button type="button" class="lightbox-nav lightbox-next hidden" id="lightboxNext" aria-label="Image suivante">›</button>
+    <div id="lightboxThumbs" class="lightbox-thumbs hidden" role="tablist" aria-label="Miniatures de la galerie"></div>
   </div>
 
   <button type="button" id="backToTop" class="back-to-top hidden" aria-label="Haut de page" title="Haut de page">
