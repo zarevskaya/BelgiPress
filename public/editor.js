@@ -1432,11 +1432,11 @@
       let chosenPoster = '';
 
       this._openModal('Insérer une vidéo', `
-        <div class="gp-video-dropzone" id="gpVidDrop">
+        <label class="gp-video-dropzone" id="gpVidDrop" for="gpVidFileInput">
           <div style="font-size:28px;line-height:1;">🎬</div>
           <strong id="gpVidFileLabel">Glissez une vidéo MP4 / WebM / MOV ici</strong>
           <span class="muted" style="font-size:12px;">ou cliquez pour parcourir (jusqu'à 250 Mo)</span>
-        </div>
+        </label>
         <input type="file" id="gpVidFileInput" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" class="hidden">
         <div style="display:flex;gap:8px;align-items:center;margin:12px 0;">
           <button type="button" class="btn btn-sm" id="gpVidPickLib">Choisir dans la médiathèque</button>
@@ -1504,10 +1504,6 @@
         libHint.textContent = '';
       };
 
-      drop.addEventListener('click', (e) => {
-        if (e.target === fileInput) return;
-        fileInput.click();
-      });
       drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('is-dragover'); });
       drop.addEventListener('dragleave', () => drop.classList.remove('is-dragover'));
       drop.addEventListener('drop', (e) => {
@@ -1723,11 +1719,11 @@
       let chosenUrl = '';
 
       this._openModal('Joindre un fichier', `
-        <div class="gp-video-dropzone" id="gpFileDrop">
+        <label class="gp-video-dropzone" id="gpFileDrop" for="gpFileInput">
           <div style="font-size:26px;line-height:1;">📎</div>
           <strong id="gpFileLabel">Glissez un fichier ici (PDF, ZIP, YAML, SH, DOCX…)</strong>
           <span class="muted" style="font-size:12px;">ou cliquez pour parcourir (jusqu'à 250 Mo)</span>
-        </div>
+        </label>
         <input type="file" id="gpFileInput" accept=".pdf,.zip,.tar,.gz,.tgz,.7z,.xz,.bz2,.txt,.yml,.yaml,.json,.sh,.conf,.ini,.toml,.xml,.md,.csv,.docx,.xlsx,.odt,.ods,.epub" class="hidden">
         <div style="display:flex;gap:8px;align-items:center;margin:12px 0;">
           <button type="button" class="btn btn-sm" id="gpFilePickLib">Choisir dans la médiathèque</button>
@@ -1771,10 +1767,6 @@
         if (!titleInput.value.trim()) titleInput.value = f.name;
       };
 
-      drop.addEventListener('click', (e) => {
-        if (e.target === input) return;
-        input.click();
-      });
       drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('is-dragover'); });
       drop.addEventListener('dragleave', () => drop.classList.remove('is-dragover'));
       drop.addEventListener('drop', (e) => {
@@ -1902,11 +1894,11 @@
     _openGalleryModal(targetBlock, existingFig = null) {
       const staged = [];
       this._openModal(existingFig ? 'Ajouter des photos à la galerie' : 'Créer une galerie d\'images', `
-        <div class="gp-video-dropzone" id="gpGalDrop">
+        <label class="gp-video-dropzone" id="gpGalDrop" for="gpGalFiles">
           <div style="font-size:26px;line-height:1;">🖼️</div>
           <strong>Glissez plusieurs images ici</strong>
           <span class="muted" style="font-size:12px;">ou cliquez pour sélectionner (optimisation WebP auto)</span>
-        </div>
+        </label>
         <input type="file" id="gpGalFiles" accept="image/*" multiple class="hidden">
         <div style="display:flex;gap:8px;align-items:center;margin:12px 0;">
           <button type="button" class="btn btn-sm" id="gpGalPickLib">+ Choisir dans la médiathèque</button>
@@ -1984,10 +1976,6 @@
         }
       };
 
-      drop.addEventListener('click', (e) => {
-        if (e.target === input) return;
-        input.click();
-      });
       drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('is-dragover'); });
       drop.addEventListener('dragleave', () => drop.classList.remove('is-dragover'));
       drop.addEventListener('drop', (e) => {
