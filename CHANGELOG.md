@@ -1,5 +1,21 @@
 # Historique des versions (Changelog)
 
+## v1.3.0
+
+### Statistiques & Annuaire d'applications
+- **Page dédiée *Statistiques*** dans l'administration (100 % sans cookies) : suivi journalier des lectures, sélecteur de période (**7j / 30j / 90j / Tout**), 4 cartes KPI, graphique en barres SVG avec infobulles, tableau des articles filtrable et triable avec barres proportionnelles, ainsi que les classements **Top Tags** et **Top Séries**.
+- **Annuaire d'applications moderne** : mise en page façon *App Store* (tuiles compactes 56×56), barre de recherche instantanée, sélecteur de catégorie et bascule **Catégories / A → Z**.
+- **Gestion de l'annuaire depuis l'éditeur visuel** : affichage compact des tuiles avec édition/suppression au survol, modale **+ Application** (auto-remplissage depuis un article existant, insertion alphabétique automatique dans la bonne catégorie) et récupération automatique d'icônes (converties en WebP 128×128) depuis *dashboard-icons* ou un dépôt GitHub.
+
+### Séries, Ergonomie & Corrections
+- **Pages de séries enrichies** : affichage des vignettes 16:9 de chaque article sur `/series/:slug/` et suppression du sous-titre générique figé.
+- **Pagination persistante** : conservation du numéro de page dans l'URL (`?page=N`) lors d'un rafraîchissement (`F5`) ou de la navigation navigateur.
+- **Cartes *Lien* (bookmark)** : affichage des miniatures sans rognage (`object-fit: contain` sur bureau, ratio 16:9 sur mobile).
+- **Panneau de paramètres d'article** : défilement indépendant du tiroir latéral pour accéder à tous les champs (extrait, SEO, série, auteurs) même sur petits écrans.
+- **Import de pack de couvertures (`.zip`)** : mise à jour groupée des couvertures (et synchronisation optionnelle des séries) depuis *Import / Export*.
+
+---
+
 ## v1.2.0
 
 ### Partage, Éditeur & Interface

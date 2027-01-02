@@ -32,7 +32,8 @@ Il est pensé pour être simple à installer, agréable à utiliser au quotidien
 
 ### Écrire et publier facilement
 - **Éditeur visuel fluide** avec menu rapide `/` : insérez en un instant une image, une **galerie photo**, une **vidéo**, une **tuile de téléchargement moderne** (PDF, ZIP, YAML, SH, DOCX… avec icône automatique selon le format, description et image optionnelles, barre de progression), un **tableau**, un bloc de code, un **encadré configurable** (couleur, icône, titre), un accordéon, un bouton ou une carte **Lien**.
-- **Séries d'articles** : regroupez vos tutoriels en plusieurs parties (*« Partie 2 sur 4 »*) avec un sommaire de série automatique en haut et en bas de chaque article et une page dédiée `/series/<nom>/`.
+- **Séries d'articles** : regroupez vos tutoriels en plusieurs parties (*« Partie 2 sur 4 »*) avec un sommaire de série automatique en haut et en bas de chaque article et une page dédiée `/series/<nom>/` présentant chaque étape avec sa vignette 16:9.
+- **Annuaire d'applications intégré** : transformez automatiquement une page en grille façon *App Store* (tuiles compactes, recherche instantanée, filtre par catégorie, vue *Catégories / A → Z*), avec gestion directe depuis l'éditeur visuel (modale **+ Application**, tri alphabétique automatique et récupération d'icônes depuis *dashboard-icons* ou GitHub).
 - **Sauvegarde automatique** des brouillons sur le serveur + **historique des révisions** pour revenir à une version précédente en un clic.
 - **Duplication d'articles**, publication programmée, champs SEO personnalisables, **image de partage OpenGraph** et aperçu avant publication.
 
@@ -51,7 +52,8 @@ Il est pensé pour être simple à installer, agréable à utiliser au quotidien
 - **3 thèmes prêts à l'emploi** (*Éditorial Tech*, *Cyber Terminal*, *Minimal Épuré*), modes clair / sombre / auto et personnalisation fine (couleurs, fonds, style des cartes, largeur de lecture, prompt terminal personnalisable).
 - **Carrousel *À la une*** activable ou non pour chaque thème, aussi bien en grille qu'en liste éditoriale.
 - **Confort de lecture** : recherche instantanée (`Ctrl+K`) plein texte, sommaire automatique, **blocs de code colorés avec copie et téléchargement direct en 1 clic** (`docker-compose.yml`, `script.sh`…), **articles similaires** en bas de page, zoom sur les images, **barre de partage social avec icônes** (X, Bluesky, Mastodon, Threads, LinkedIn, Reddit, WhatsApp, Telegram, Facebook, Email + partage natif mobile), flux RSS global et par tag, et commentaires optionnels (*Giscus*, *Cusdis* ou *Remark42*).
-- **Gestion complète** : tri et actions groupées sur les articles, **gestion de l'équipe** (profils auteurs, suspension ou suppression de compte avec réattribution des articles), éditeur de menu et de pied de page, redirections `301`/`302` et compteur de vues respectueux de la vie privée (sans cookies).
+- **Statistiques de lecture (sans cookies)** : page dédiée dans l'administration avec sélecteur de période (*7j / 30j / 90j / Tout*), indicateurs clés, graphique en barres SVG jour par jour, classement filtrable et triable des articles, et **Top Tags / Top Séries**.
+- **Gestion complète** : tri et actions groupées sur les articles, **gestion de l'équipe** (profils auteurs, suspension ou suppression de compte avec réattribution des articles), éditeur de menu et de pied de page, et redirections `301`/`302`.
 
 ### Migration Ghost & Sauvegarde
 - **Import Ghost CMS** (versions 2.x à 6.x) : importez vos articles, pages, brouillons, tags, auteurs et votre archive d'images `.zip` en quelques clics.
