@@ -1942,9 +1942,11 @@ app.get('/api/admin/export/ghost', requireAuth, (req, res) => {
 // Batch Cover Pack Import (.zip with covers.json + image files)
 app.post('/api/admin/import/covers', requireAuth, importUpload.single('coversZip'), (req, res) => {
   const file = req.file;
-  if (!file) return res.status(400).json({ error: 'Veuillez sélectionner une archive .zip de couvertures.' });
+  if (!file || (!file.buffer && !file.path)) {
+    return res.status(400).json({ error: 'Veuillez sélectionner une archive .zip de couvertures.' });
+  }
   try {
-    const zip = new AdmZip(file.path);
+    const zip = new AdmZip(file.buffer || file.path);
     const entries = zip.getEntries();
     const manifestEntry = entries.find(e => !e.isDirectory && path.basename(e.entryName).toLowerCase() === 'covers.json');
     if (!manifestEntry) {
