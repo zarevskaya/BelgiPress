@@ -1521,6 +1521,45 @@ app.put('/api/admin/authors/:id', requireAuth, (req, res) => {
   res.json({ author });
 });
 
+app.delete('/api/admin/authors/:id', requireAuth, (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Seul un administrateur peut supprimer un compte.' });
+  }
+  const target = db.prepare('SELECT id, name, email, role FROM users WHERE id = ?').get(req.params.id);
+  if (!target) return res.status(404).json({ error: 'Compte introuvable.' });
+  if (target.id === req.user.id) {
+    return res.status(400).json({ error: 'Vous ne pouvez pas supprimer votre propre compte connecté.' });
+  }
+  if (target.role === 'admin') {
+    const adminCount = db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'admin'").get().c;
+    if (adminCount <= 1) {
+      return res.status(400).json({ error: 'Impossible de supprimer le dernier administrateur du site.' });
+    }
+  }
+
+  let reassignId = String(req.body?.reassignTo || req.query?.reassignTo || req.user.id).trim();
+  if (!reassignId || reassignId === target.id) reassignId = req.user.id;
+  const fallbackUser = db.prepare('SELECT id FROM users WHERE id = ?').get(reassignId);
+  if (!fallbackUser) {
+    return res.status(400).json({ error: 'Compte de réattribution introuvable.' });
+  }
+
+  const removeAuthorTx = db.transaction(() => {
+    const linked = db.prepare('SELECT post_id, sort_order FROM posts_authors WHERE author_id = ?').all(target.id);
+    const ins = db.prepare('INSERT OR IGNORE INTO posts_authors (post_id, author_id, sort_order) VALUES (?, ?, ?)');
+    for (const row of linked) {
+      ins.run(row.post_id, fallbackUser.id, row.sort_order);
+    }
+    db.prepare('DELETE FROM posts_authors WHERE author_id = ?').run(target.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id);
+    db.prepare('DELETE FROM users WHERE id = ?').run(target.id);
+    return linked.length;
+  });
+
+  const reassignedPosts = removeAuthorTx();
+  res.json({ ok: true, reassignedPosts });
+});
+
 // Settings
 app.get('/api/admin/settings', requireAuth, (req, res) => {
   res.json({ settings: getAllSettings() });

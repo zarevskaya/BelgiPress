@@ -1545,13 +1545,70 @@ async function renderAuthors(main) {
             <textarea class="textarea" name="bio" style="min-height:66px;" placeholder="Présentation courte de l'auteur...">${esc(a.bio || '')}</textarea>
           </div>
 
-          <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
             <button type="submit" class="btn btn-primary btn-sm">Enregistrer le profil</button>
+            ${currentUser?.role === 'admin' && a.id !== currentUser?.id ? `
+              <button type="button" class="btn btn-danger btn-sm author-del-btn" data-del-author-id="${esc(a.id)}" data-del-author-name="${esc(a.name)}" data-del-author-email="${esc(a.email)}" data-del-author-posts="${a.post_count || 0}">
+                Supprimer ce compte
+              </button>
+            ` : ''}
           </div>
         </form>
       `).join('')}
     </div>
   `;
+
+  main.querySelectorAll('.author-del-btn').forEach(btn => {
+    btn.onclick = () => {
+      const targetId = btn.dataset.delAuthorId;
+      const targetName = btn.dataset.delAuthorName;
+      const targetEmail = btn.dataset.delAuthorEmail;
+      const postCount = Number(btn.dataset.delAuthorPosts) || 0;
+      const others = authors.filter(x => x.id !== targetId);
+
+      const backdrop = document.createElement('div');
+      backdrop.className = 'gp-modal-backdrop';
+      backdrop.style.cssText = 'position:fixed;inset:0;z-index:2100;background:rgba(0,0,0,0.72);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:20px;';
+      backdrop.innerHTML = `
+        <div class="card" style="width:min(480px,94vw);padding:22px;display:flex;flex-direction:column;gap:14px;">
+          <h3 style="margin:0;font-size:17px;">Supprimer le compte « ${esc(targetName)} » ?</h3>
+          <p class="muted" style="margin:0;font-size:13.5px;line-height:1.5;">
+            L'accès de <strong>${esc(targetEmail)}</strong> sera immédiatement révoqué et toutes ses sessions actives seront fermées. Cette action est irréversible.
+          </p>
+          ${postCount > 0 ? `
+            <div class="form-group" style="margin:0;">
+              <label for="delAuthorReassign">Réattribuer ses ${postCount} article${postCount > 1 ? 's' : ''} à :</label>
+              <select id="delAuthorReassign" class="select">
+                ${others.map(o => `<option value="${esc(o.id)}" ${o.id === currentUser?.id ? 'selected' : ''}>${esc(o.name)} (${esc(o.email)})</option>`).join('')}
+              </select>
+            </div>
+          ` : ''}
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+            <button type="button" class="btn btn-sm" id="delAuthorCancel">Annuler</button>
+            <button type="button" class="btn btn-danger btn-sm" id="delAuthorConfirm">Supprimer définitivement</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(backdrop);
+      const close = () => backdrop.remove();
+      backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+      backdrop.querySelector('#delAuthorCancel').onclick = close;
+      backdrop.querySelector('#delAuthorConfirm').onclick = async () => {
+        const reassignTo = backdrop.querySelector('#delAuthorReassign')?.value || currentUser?.id;
+        try {
+          await api(`/api/admin/authors/${encodeURIComponent(targetId)}`, {
+            method: 'DELETE',
+            body: JSON.stringify({ reassignTo })
+          });
+          close();
+          showToast(`Compte « ${targetName} » supprimé.`);
+          renderAuthors(main);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      };
+    };
+  });
 
   main.querySelectorAll('.author-pick-avatar').forEach(btn => {
     btn.onclick = () => {

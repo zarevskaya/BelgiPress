@@ -148,10 +148,10 @@
     { id: 'image', group: 'Contenu principal', label: 'Image (téléverser)', hint: '/image', keywords: 'image photo img upload', icon: createSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>') },
     { id: 'mediatheque', group: 'Contenu principal', label: 'Médiathèque', hint: '/mediatheque', keywords: 'mediatheque media image bibliotheque existante', icon: createSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/>') },
     { id: 'video', group: 'Contenu principal', label: 'Vidéo (MP4 / WebM)', hint: '/video', keywords: 'video mp4 webm film upload media', icon: createSvg('<rect x="2" y="5" width="15" height="14" rx="2"/><polygon points="23 7 17 12 23 17 23 7"/>') },
-    { id: 'file', group: 'Contenu principal', label: 'Fichier joint (PDF, ZIP, YAML…)', hint: '/fichier', keywords: 'fichier file joint attachment pdf zip yaml download telecharger', icon: createSvg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/>') },
+    { id: 'file', group: 'Contenu principal', label: 'Fichier joint', hint: '/fichier', keywords: 'fichier file joint attachment pdf zip yaml download telecharger', icon: createSvg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/>') },
     { id: 'code', group: 'Contenu principal', label: 'Bloc de code', hint: '/code', keywords: 'code yaml yml bash docker snippet pre', icon: createSvg('<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>') },
     { id: 'table', group: 'Contenu principal', label: 'Tableau', hint: '/tableau', keywords: 'table tableau grille colonnes lignes', icon: createSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="12" y1="3" x2="12" y2="21"/>') },
-    { id: 'bookmark', group: 'Contenu principal', label: 'Bookmark / Lien GitHub', hint: '/bookmark', keywords: 'bookmark github repo lien carte link', icon: createSvg('<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>') },
+    { id: 'bookmark', group: 'Contenu principal', label: 'Lien', hint: '/lien', keywords: 'lien bookmark github repo carte link url', icon: createSvg('<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>') },
     { id: 'divider', group: 'Contenu principal', label: 'Séparateur', hint: '/divider', keywords: 'divider hr ligne separateur', icon: createSvg('<line x1="3" y1="12" x2="21" y2="12"/>') },
     { id: 'callout', group: 'Contenu principal', label: 'Encadré (Callout)', hint: '/callout', keywords: 'callout info note astuce warning encadre', icon: createSvg('<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>') },
     { id: 'toggle', group: 'Contenu principal', label: 'Accordéon (Toggle)', hint: '/toggle', keywords: 'toggle details accordeon depliable', icon: createSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m9 10 3 3 3-3"/>') },
@@ -636,6 +636,20 @@
           this._openGalleryModal(null, el);
         });
         tools.appendChild(addBtn);
+      }
+
+      if (el.classList.contains('kg-callout-card')) {
+        const styleBtn = document.createElement('button');
+        styleBtn.type = 'button';
+        styleBtn.className = 'gp-card-tool-btn';
+        styleBtn.title = 'Configurer la couleur, l\'icône et le titre de l\'encadré';
+        styleBtn.textContent = 'Style';
+        styleBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this._openCalloutModal(null, el);
+        });
+        tools.appendChild(styleBtn);
       }
 
       if (el.classList.contains('kg-file-card')) {
@@ -1391,11 +1405,7 @@
       }
 
       if (id === 'callout') {
-        const div = document.createElement('div');
-        div.className = 'kg-card kg-callout-card';
-        div.innerHTML = `<span class="kg-callout-emoji">💡</span><div class="kg-callout-text">Votre note ou astuce importante ici...</div>`;
-        this._attachCardDelete(div);
-        this._insertNodeAtBlock(div, targetBlock);
+        this._openCalloutModal(targetBlock, null);
         return;
       }
 
@@ -1944,8 +1954,8 @@
       this._openModal('Joindre un fichier', `
         <div class="gp-video-dropzone gp-file-trigger" id="gpFileDrop">
           <div style="font-size:26px;line-height:1;">📎</div>
-          <strong id="gpFileLabel">Glissez un fichier ici (PDF, ZIP, YAML, SH, DOCX…)</strong>
-          <span class="muted" style="font-size:12px;">ou cliquez pour parcourir (jusqu'à 250 Mo)</span>
+          <strong id="gpFileLabel">Glissez un fichier ici ou cliquez pour parcourir</strong>
+          <span class="muted" style="font-size:11.5px;">Formats autorisés (250 Mo max) : PDF, ZIP, 7Z, TAR.GZ, YAML, JSON, SH, CONF, TOML, TXT, MD, CSV, DOCX, XLSX, ODT, EPUB</span>
           <input type="file" id="gpFileInput" class="gp-file-overlay-input">
         </div>
         <div style="display:flex;gap:8px;align-items:center;margin:12px 0;">
@@ -2284,6 +2294,112 @@
       } catch (err) {
         this.onToast(err.message || 'Erreur lors de l\'upload', 'error');
       }
+    }
+
+    _openCalloutModal(targetBlock, existingEl = null) {
+      const themes = [
+        { id: 'info', label: 'Info', color: '#38bdf8', defaultIcon: 'ℹ️' },
+        { id: 'tip', label: 'Astuce', color: '#34d399', defaultIcon: '💡' },
+        { id: 'warning', label: 'Attention', color: '#fbbf24', defaultIcon: '⚠️' },
+        { id: 'danger', label: 'Alerte', color: '#f87171', defaultIcon: '🚨' },
+        { id: 'note', label: 'Note', color: '#a78bfa', defaultIcon: '📝' },
+        { id: 'neutral', label: 'Neutre', color: '#94a3b8', defaultIcon: '📌' }
+      ];
+      const quickIcons = ['💡', 'ℹ️', '⚠️', '🚨', '✅', '📝', '🔥', '🔒', '🐳', '📌', ''];
+
+      let curTheme = 'info';
+      let curIcon = '💡';
+      let curTitle = '';
+      let curText = '';
+      if (existingEl) {
+        const found = themes.find(t => existingEl.classList.contains(`kg-callout-card-${t.id}`));
+        curTheme = found ? found.id : 'neutral';
+        curIcon = existingEl.querySelector('.kg-callout-emoji')?.textContent?.trim() || '';
+        curTitle = existingEl.querySelector('.kg-callout-title')?.textContent?.trim() || '';
+        curText = existingEl.querySelector('.kg-callout-text')?.innerHTML || '';
+      }
+
+      let selectedTheme = curTheme;
+      let selectedIcon = curIcon;
+
+      this._openModal(existingEl ? 'Configurer l\'encadré (Callout)' : 'Insérer un encadré (Callout)', `
+        <div class="form-group">
+          <label>Couleur / Style</label>
+          <div class="gp-callout-swatches" id="gpCoThemes">
+            ${themes.map(t => `
+              <button type="button" class="gp-callout-swatch${selectedTheme === t.id ? ' is-active' : ''}" data-co-theme="${t.id}" data-co-def-icon="${escHtml(t.defaultIcon)}">
+                <span class="gp-co-dot" style="background:${t.color};"></span>
+                <span>${t.label}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Icône / Emoji</label>
+          <div class="gp-callout-emojis" id="gpCoIcons">
+            ${quickIcons.map(ic => `
+              <button type="button" class="gp-co-emoji-btn${selectedIcon === ic ? ' is-active' : ''}" data-co-icon="${escHtml(ic)}" title="${ic ? ic : 'Aucune icône'}">
+                ${ic || '∅'}
+              </button>
+            `).join('')}
+          </div>
+          <input type="text" class="input" id="gpCoCustomIcon" value="${escHtml(selectedIcon)}" placeholder="Ou tapez n'importe quel emoji…" style="margin-top:8px;">
+        </div>
+        <div class="form-group">
+          <label>Titre de l'encadré (optionnel)</label>
+          <input type="text" class="input" id="gpCoTitle" value="${escHtml(curTitle)}" placeholder="Ex. Prérequis, Astuce Docker, Attention…">
+        </div>
+        ${existingEl ? '' : `
+          <div class="form-group">
+            <label>Texte (modifiable directement ensuite)</label>
+            <textarea class="textarea" id="gpCoText" style="min-height:80px;" placeholder="Votre note ou astuce importante ici..."></textarea>
+          </div>
+        `}
+      `, () => {
+        const iconVal = (document.getElementById('gpCoCustomIcon')?.value || '').trim();
+        const titleVal = (document.getElementById('gpCoTitle')?.value || '').trim();
+        const bodyHtml = existingEl
+          ? curText
+          : escHtml((document.getElementById('gpCoText')?.value || '').trim() || 'Votre note ou astuce importante ici...').replace(/\n/g, '<br>');
+
+        const div = document.createElement('div');
+        div.className = `kg-card kg-callout-card kg-callout-card-${selectedTheme}`;
+        div.innerHTML = `
+          ${iconVal ? `<span class="kg-callout-emoji">${escHtml(iconVal)}</span>` : ''}
+          <div class="kg-callout-body">
+            ${titleVal ? `<div class="kg-callout-title">${escHtml(titleVal)}</div>` : ''}
+            <div class="kg-callout-text">${bodyHtml}</div>
+          </div>
+        `;
+        this._attachCardDelete(div);
+        if (existingEl) {
+          existingEl.replaceWith(div);
+          this.onChange();
+          this.onToast('Encadré mis à jour.');
+        } else {
+          this._insertNodeAtBlock(div, targetBlock);
+        }
+      });
+
+      const customIconInput = document.getElementById('gpCoCustomIcon');
+      document.querySelectorAll('#gpCoThemes [data-co-theme]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          selectedTheme = btn.dataset.coTheme;
+          document.querySelectorAll('#gpCoThemes [data-co-theme]').forEach(b => b.classList.toggle('is-active', b === btn));
+          if (!existingEl && btn.dataset.coDefIcon) {
+            selectedIcon = btn.dataset.coDefIcon;
+            if (customIconInput) customIconInput.value = selectedIcon;
+            document.querySelectorAll('#gpCoIcons [data-co-icon]').forEach(b => b.classList.toggle('is-active', b.dataset.coIcon === selectedIcon));
+          }
+        });
+      });
+      document.querySelectorAll('#gpCoIcons [data-co-icon]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          selectedIcon = btn.dataset.coIcon;
+          if (customIconInput) customIconInput.value = selectedIcon;
+          document.querySelectorAll('#gpCoIcons [data-co-icon]').forEach(b => b.classList.toggle('is-active', b === btn));
+        });
+      });
     }
 
     _openModal(title, bodyHtml, onConfirm) {
