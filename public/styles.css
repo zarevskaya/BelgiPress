@@ -2051,6 +2051,9 @@ html[data-site-theme="bento"] .article-meta {
   padding: 18px;
   position: sticky;
   top: 72px;
+  max-height: calc(100vh - 92px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .gp-editor-shell {
