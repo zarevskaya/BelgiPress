@@ -288,7 +288,7 @@ function setActiveNav(view) {
   });
 }
 
-async function navigate(view, param = null) {
+async function navigate(view, param = null, { restoreScroll = false } = {}) {
   if (currentView === 'editor' && editorIsDirty) {
     if (!confirm('Vous avez des modifications non enregistrées. Quitter l\'éditeur ?')) {
       return;
@@ -308,6 +308,9 @@ async function navigate(view, param = null) {
     activeSaveKeyHandler = null;
   }
   currentView = view;
+  try {
+    sessionStorage.setItem('belgipress.admin.view', JSON.stringify({ view, param }));
+  } catch {}
   setActiveNav(view === 'editor' ? 'posts' : view);
   const main = document.getElementById('adminMain');
   main.innerHTML = '<p class="muted">Chargement...</p>';
@@ -316,7 +319,7 @@ async function navigate(view, param = null) {
     if (view === 'dashboard') await renderDashboard(main);
     else if (view === 'posts') await renderPostsList(main, 'post');
     else if (view === 'pages') await renderPostsList(main, 'page');
-    else if (view === 'editor') await renderEditor(main, param);
+    else if (view === 'editor') await renderEditor(main, param || {});
     else if (view === 'tags') await renderTags(main);
     else if (view === 'media') await renderMedia(main);
     else if (view === 'redirects') await renderRedirects(main);
@@ -324,6 +327,18 @@ async function navigate(view, param = null) {
     else if (view === 'settings') await renderSettings(main);
   } catch (err) {
     main.innerHTML = `<div class="card"><p style="color:var(--danger);">${esc(err.message)}</p></div>`;
+  }
+
+  if (restoreScroll) {
+    const savedY = parseInt(sessionStorage.getItem('belgipress.admin.scroll') || '0', 10) || 0;
+    if (savedY > 0) {
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: savedY, behavior: 'instant' });
+        setTimeout(() => window.scrollTo({ top: savedY, behavior: 'instant' }), 150);
+      });
+    }
+  } else {
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
 }
 
@@ -2622,13 +2637,22 @@ async function renderSettings(main) {
 
 // ==================== BOOT ====================
 
+window.addEventListener('scroll', () => {
+  try { sessionStorage.setItem('belgipress.admin.scroll', String(Math.round(window.scrollY || 0))); } catch {}
+}, { passive: true });
+
 (async () => {
   try {
     const res = await api('/api/auth/me');
     if (res.authenticated) {
       currentUser = res.user;
       renderShell();
-      navigate('dashboard');
+      let initial = { view: 'dashboard', param: null };
+      try {
+        const saved = JSON.parse(sessionStorage.getItem('belgipress.admin.view') || 'null');
+        if (saved && saved.view) initial = saved;
+      } catch {}
+      navigate(initial.view, initial.param, { restoreScroll: true });
     } else {
       renderLogin();
     }

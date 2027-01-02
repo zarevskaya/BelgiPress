@@ -29,29 +29,69 @@ let searchTimeout = null;
 let scrollSpyCleanup = null;
 let carouselCleanup = null;
 let pendingScrollRestore = false;
+let isRestoringScroll = false;
+let scrollRestoreCancel = null;
 
 function scrollStorageKey() {
-  return `belgipress.scroll.${window.location.pathname}${window.location.search}`;
+  const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+  return `belgipress.scroll.${cleanPath}${window.location.search || ''}`;
 }
 
 function saveCurrentScroll() {
+  if (isRestoringScroll) return;
   try {
     sessionStorage.setItem(scrollStorageKey(), String(Math.round(window.scrollY || 0)));
   } catch {}
 }
 
+function cancelScrollRestore() {
+  if (scrollRestoreCancel) {
+    scrollRestoreCancel();
+    scrollRestoreCancel = null;
+  }
+  isRestoringScroll = false;
+}
+
 function restoreSavedScroll() {
+  cancelScrollRestore();
   let saved = 0;
   try {
     saved = parseInt(sessionStorage.getItem(scrollStorageKey()) || '0', 10) || 0;
   } catch { saved = 0; }
   if (saved <= 0) return;
-  const apply = () => window.scrollTo({ top: saved, behavior: 'instant' });
-  requestAnimationFrame(() => {
-    apply();
-    setTimeout(apply, 120);
-    setTimeout(apply, 350);
-  });
+
+  isRestoringScroll = true;
+  const startedAt = Date.now();
+  const stopOnUserInput = () => cancelScrollRestore();
+  window.addEventListener('wheel', stopOnUserInput, { passive: true, once: true });
+  window.addEventListener('touchstart', stopOnUserInput, { passive: true, once: true });
+  window.addEventListener('keydown', stopOnUserInput, { passive: true, once: true });
+
+  const apply = () => {
+    if (!isRestoringScroll) return;
+    window.scrollTo({ top: saved, behavior: 'instant' });
+    const reached = Math.abs(window.scrollY - saved) <= 3;
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    if ((reached && maxScroll >= saved) || Date.now() - startedAt > 1600) {
+      cancelScrollRestore();
+    }
+  };
+
+  let ro = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    ro = new ResizeObserver(() => apply());
+    ro.observe(document.body);
+  }
+  const timers = [0, 60, 150, 320, 650, 1100, 1600].map(ms => setTimeout(apply, ms));
+
+  scrollRestoreCancel = () => {
+    timers.forEach(clearTimeout);
+    if (ro) ro.disconnect();
+    window.removeEventListener('wheel', stopOnUserInput);
+    window.removeEventListener('touchstart', stopOnUserInput);
+    window.removeEventListener('keydown', stopOnUserInput);
+  };
+  requestAnimationFrame(apply);
 }
 
 if ('scrollRestoration' in history) {
@@ -1898,12 +1938,13 @@ window.addEventListener('scroll', () => {
   if (!scrollSaveRaf) {
     scrollSaveRaf = requestAnimationFrame(() => {
       scrollSaveRaf = 0;
-      if (!pendingScrollRestore) saveCurrentScroll();
+      if (!pendingScrollRestore && !isRestoringScroll) saveCurrentScroll();
     });
   }
 }, { passive: true });
 
 window.addEventListener('pagehide', saveCurrentScroll);
+window.addEventListener('beforeunload', saveCurrentScroll);
 
 backToTopBtn?.addEventListener('click', () => {
   window.scrollTo({ top: 0, behavior: 'smooth' });
