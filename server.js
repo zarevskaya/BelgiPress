@@ -199,7 +199,11 @@ const importUpload = multer({
 
 const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif', '.ico']);
 const ALLOWED_AV_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.mp3', '.ogg', '.wav']);
-const ALLOWED_FILE_EXTS = new Set(['.pdf', '.zip', '.tar', '.gz', '.tgz', '.txt', '.yml', '.yaml', '.json', '.sh', '.conf', '.md', '.csv']);
+const ALLOWED_FILE_EXTS = new Set([
+  '.pdf', '.zip', '.tar', '.gz', '.tgz', '.7z', '.xz', '.bz2',
+  '.txt', '.yml', '.yaml', '.json', '.sh', '.conf', '.ini', '.toml', '.xml', '.md', '.csv',
+  '.docx', '.xlsx', '.odt', '.ods', '.epub'
+]);
 const BLOCKED_MIMES_RE = /^(?:text\/html|application\/xhtml|image\/svg|application\/javascript|text\/javascript|application\/x-javascript)/i;
 
 // Multer for media & attachment uploads

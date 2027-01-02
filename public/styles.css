@@ -5521,10 +5521,12 @@ html:not([data-card-border="floating"]) .gp-car-card {
 }
 
 /* ==================== FILE ATTACHMENT CARD & EDITOR CARD TOOLBARS ==================== */
-.article-content .kg-file-card {
+.article-content .kg-file-card,
+.gp-editor-canvas .kg-file-card {
   margin: 22px 0;
 }
-.article-content .kg-file-card-container {
+.article-content .kg-file-card-container,
+.gp-editor-canvas .kg-file-card-container {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -5540,28 +5542,33 @@ html:not([data-card-border="floating"]) .gp-car-card {
 html[data-article-surface="sheet"] .article-main .kg-file-card-container {
   background: var(--bg-elevated);
 }
-.article-content .kg-file-card-container:hover {
+.article-content .kg-file-card-container:hover,
+.gp-editor-canvas .kg-file-card-container:hover {
   border-color: var(--accent);
   transform: translateY(-1px);
   text-decoration: none;
 }
-.article-content .kg-file-card-contents {
+.article-content .kg-file-card-contents,
+.gp-editor-canvas .kg-file-card-contents {
   min-width: 0;
   flex: 1;
 }
-.article-content .kg-file-card-title {
+.article-content .kg-file-card-title,
+.gp-editor-canvas .kg-file-card-title {
   font-weight: 600;
   font-size: 14.5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.article-content .kg-file-card-metadata {
+.article-content .kg-file-card-metadata,
+.gp-editor-canvas .kg-file-card-metadata {
   margin-top: 3px;
   font-size: 12.5px;
   color: var(--text-muted);
 }
-.article-content .kg-file-card-cta {
+.article-content .kg-file-card-cta,
+.gp-editor-canvas .kg-file-card-cta {
   flex-shrink: 0;
   padding: 6px 12px;
   border-radius: 8px;

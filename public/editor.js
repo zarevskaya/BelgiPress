@@ -1195,9 +1195,14 @@
         if (!this.pickMedia) return;
         this.pickMedia((url) => {
           const isVid = /\.(mp4|webm|mov|m4v|ogv)(?:$|\?)/i.test(url);
+          const isImg = /\.(png|jpe?g|gif|webp|avif|svg|ico)(?:$|\?)/i.test(url);
           if (isVid) {
             const fig = this._createVideoCard(url, '');
             this._insertNodeAtBlock(fig, targetBlock);
+          } else if (!isImg) {
+            const fname = decodeURIComponent((url.split('/').pop() || 'fichier').split('?')[0]);
+            const card = this._createFileCard(url, fname, 'Fichier joint');
+            this._insertNodeAtBlock(card, targetBlock);
           } else {
             const fig = document.createElement('figure');
             fig.className = 'kg-card kg-image-card';
@@ -1215,8 +1220,7 @@
       }
 
       if (id === 'file') {
-        this._pendingBlock = targetBlock;
-        this.fileAttach.click();
+        this._openFileInsertModal(targetBlock);
         return;
       }
 
@@ -1693,29 +1697,148 @@
       }
     }
 
-    async _insertUploadedAttachment(file) {
+    _createFileCard(url, title, sizeStr = '') {
+      const card = document.createElement('div');
+      card.className = 'kg-card kg-file-card';
+      card.contentEditable = 'false';
+      const dlName = (title || url.split('/').pop() || 'fichier').replace(/[^a-zA-Z0-9._ -]/g, '_');
+      card.innerHTML = `
+        <a class="kg-file-card-container" href="${escHtml(url)}" download="${escHtml(dlName)}">
+          <div class="kg-file-card-contents">
+            <div class="kg-file-card-title">${escHtml(title || dlName)}</div>
+            ${sizeStr ? `<div class="kg-file-card-metadata"><span class="kg-file-card-filesize">${escHtml(sizeStr)}</span></div>` : ''}
+          </div>
+          <span class="kg-file-card-cta">Télécharger ↓</span>
+        </a>
+      `;
+      this._attachCardDelete(card);
+      return card;
+    }
+
+    _openFileInsertModal(targetBlock) {
+      let chosenFile = null;
+      let chosenUrl = '';
+
+      this._openModal('Joindre un fichier', `
+        <div class="gp-video-dropzone" id="gpFileDrop">
+          <div style="font-size:26px;line-height:1;">📎</div>
+          <strong id="gpFileLabel">Glissez un fichier ici (PDF, ZIP, YAML, SH, DOCX…)</strong>
+          <span class="muted" style="font-size:12px;">ou cliquez pour parcourir (jusqu'à 250 Mo)</span>
+          <input type="file" id="gpFileInput" accept=".pdf,.zip,.tar,.gz,.tgz,.7z,.xz,.bz2,.txt,.yml,.yaml,.json,.sh,.conf,.ini,.toml,.xml,.md,.csv,.docx,.xlsx,.odt,.ods,.epub" class="hidden">
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin:12px 0;">
+          <button type="button" class="btn btn-sm" id="gpFilePickLib">Choisir dans la médiathèque</button>
+          <span class="muted" style="font-size:12px;" id="gpFileLibHint"></span>
+        </div>
+        <div class="form-group">
+          <label>Nom affiché (optionnel)</label>
+          <input type="text" class="input" id="gpFileTitle" placeholder="Ex. docker-compose.yml ou Guide d'installation.pdf">
+        </div>
+      `, async () => {
+        if (!chosenFile && !chosenUrl) {
+          this.onToast('Sélectionnez un fichier à téléverser ou depuis la médiathèque.', 'error');
+          return false;
+        }
+        const customTitle = (document.getElementById('gpFileTitle')?.value || '').trim();
+        if (chosenUrl) {
+          const fname = customTitle || decodeURIComponent((chosenUrl.split('/').pop() || 'fichier').split('?')[0]);
+          const card = this._createFileCard(chosenUrl, fname, 'Fichier joint');
+          this._insertNodeAtBlock(card, targetBlock);
+          this.onToast('Fichier joint inséré.');
+          return true;
+        }
+        const fileToUpload = chosenFile;
+        setTimeout(() => this._insertUploadedAttachment(fileToUpload, targetBlock, customTitle), 0);
+        return true;
+      });
+
+      const drop = document.getElementById('gpFileDrop');
+      const input = document.getElementById('gpFileInput');
+      const label = document.getElementById('gpFileLabel');
+      const libHint = document.getElementById('gpFileLibHint');
+      const titleInput = document.getElementById('gpFileTitle');
+
+      const pickLocal = (f) => {
+        if (!f) return;
+        chosenFile = f;
+        chosenUrl = '';
+        label.textContent = `${f.name} (${formatFileSize(f.size)})`;
+        drop.classList.add('has-file');
+        libHint.textContent = '';
+        if (!titleInput.value.trim()) titleInput.value = f.name;
+      };
+
+      drop.addEventListener('click', () => input.click());
+      drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('is-dragover'); });
+      drop.addEventListener('dragleave', () => drop.classList.remove('is-dragover'));
+      drop.addEventListener('drop', (e) => {
+        e.preventDefault();
+        drop.classList.remove('is-dragover');
+        if (e.dataTransfer?.files?.[0]) pickLocal(e.dataTransfer.files[0]);
+      });
+      input.addEventListener('change', () => {
+        if (input.files?.[0]) pickLocal(input.files[0]);
+      });
+      document.getElementById('gpFilePickLib')?.addEventListener('click', () => {
+        if (!this.pickMedia) return;
+        this.pickMedia((url) => {
+          chosenUrl = url;
+          chosenFile = null;
+          drop.classList.remove('has-file');
+          const fname = decodeURIComponent((url.split('/').pop() || 'fichier').split('?')[0]);
+          label.textContent = 'Fichier sélectionné depuis la médiathèque';
+          libHint.textContent = fname;
+          if (!titleInput.value.trim()) titleInput.value = fname;
+        });
+      });
+    }
+
+    async _insertUploadedAttachment(file, targetBlock = null, customTitle = '') {
       if (!this.uploadFile) return;
+      const totalStr = formatFileSize(file.size);
+      const progressCard = document.createElement('div');
+      progressCard.className = 'gp-upload-progress-card';
+      progressCard.contentEditable = 'false';
+      progressCard.innerHTML = `
+        <div class="gp-upload-head">
+          <strong class="gp-upload-name">📎 ${escHtml(customTitle || file.name)}</strong>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="gp-upload-stat">0% · ${escHtml(totalStr)}</span>
+            <button type="button" class="btn btn-sm gp-upload-cancel">Annuler</button>
+          </div>
+        </div>
+        <div class="gp-upload-bar-track"><div class="gp-upload-bar-fill" style="width:0%;"></div></div>
+      `;
+
+      const block = targetBlock || this._pendingBlock || this._getCurrentBlock();
+      this._pendingBlock = null;
+      this._insertNodeAtBlock(progressCard, block);
+
+      const statEl = progressCard.querySelector('.gp-upload-stat');
+      const fillEl = progressCard.querySelector('.gp-upload-bar-fill');
+      const cancelBtn = progressCard.querySelector('.gp-upload-cancel');
+      let abortFn = null;
+      cancelBtn.addEventListener('click', () => { if (abortFn) abortFn(); });
+
       try {
-        this.onToast('Téléversement du fichier joint...');
-        const url = await this.uploadFile(file);
-        const card = document.createElement('div');
-        card.className = 'kg-card kg-file-card';
-        card.contentEditable = 'false';
-        const sizeStr = formatFileSize(file.size);
-        card.innerHTML = `
-          <a class="kg-file-card-container" href="${escHtml(url)}" download="${escHtml(file.name)}">
-            <div class="kg-file-card-contents">
-              <div class="kg-file-card-title">${escHtml(file.name)}</div>
-              <div class="kg-file-card-metadata"><span class="kg-file-card-filesize">${escHtml(sizeStr)}</span></div>
-            </div>
-            <span class="kg-file-card-cta">Télécharger ↓</span>
-          </a>
-        `;
-        this._attachCardDelete(card);
-        this._insertNodeAtBlock(card, this._pendingBlock || this._getCurrentBlock());
-        this._pendingBlock = null;
+        const url = await this.uploadFile(
+          file,
+          ({ loaded, total, percent }) => {
+            fillEl.style.width = `${percent}%`;
+            statEl.textContent = percent >= 100
+              ? `Finalisation… (${formatFileSize(total)})`
+              : `${percent}% · ${formatFileSize(loaded)} / ${formatFileSize(total)}`;
+          },
+          (fn) => { abortFn = fn; }
+        );
+        const card = this._createFileCard(url, customTitle || file.name, totalStr);
+        progressCard.replaceWith(card);
+        this._focusAfterNode(card);
+        this.onChange();
         this.onToast('Fichier joint inséré.');
       } catch (err) {
+        progressCard.remove();
+        this.onChange();
         this.onToast(err.message || 'Erreur lors de l\'upload du fichier', 'error');
       }
     }
