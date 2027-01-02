@@ -8,18 +8,20 @@ Il est pensé pour être simple à installer, agréable à utiliser au quotidien
 ## Ce que BelgiPress sait faire
 
 ### Écrire et publier facilement
-- **Éditeur visuel fluide** avec menu rapide `/` : insérez en un instant une image, une **vidéo**, un **fichier joint** (PDF, ZIP, YAML…), un **tableau**, un bloc de code, un encadré, un accordéon, un bouton ou un lien GitHub.
+- **Éditeur visuel fluide** avec menu rapide `/` : insérez en un instant une image, une **galerie photo**, une **vidéo**, un **fichier joint** (PDF, ZIP, YAML, SH, DOCX… avec barre de progression), un **tableau**, un bloc de code, un encadré, un accordéon, un bouton ou un lien GitHub.
 - **Sauvegarde automatique** des brouillons sur le serveur + **historique des révisions** pour revenir à une version précédente en un clic.
 - **Duplication d'articles**, publication programmée, champs SEO personnalisables et aperçu avant publication.
 
-### Vidéos, images et médiathèque
-- **Lecteur vidéo moderne intégré** :
-  - Choisissez la taille par vidéo (**S / M / L / XL**) ou par défaut pour tout le site.
-  - Format **16:9** ou **Auto** (idéal pour les vidéos verticales), et **Mode Cinéma** (raccourci `T`).
+### Galeries, vidéos et médiathèque
+- **Galeries photo modernes** (100 % compatibles avec vos anciennes galeries Ghost) :
+  - 3 mises en page au choix : **Mosaïque proportionnelle**, **Grille uniforme** ou **Carrousel horizontal (Filmstrip)**, avec ajout/suppression de photos directement dans l'éditeur.
+  - **Lightbox interactive** : navigation Précédent / Suivant (flèches, clavier, swipe tactile sur mobile), compteur et **bandeau de miniatures** cliquable en bas de l'écran.
+- **Lecteur vidéo cinéma intégré** :
+  - Barre de lecture cinéma bord à bord, tailles au choix par vidéo (**S / M / L / XL**) ou par défaut pour tout le site, format **16:9** ou **Auto** (vertical) et **Mode Cinéma** (`T`).
   - **Couverture / miniature au choix** : importez une image, piochez dans la médiathèque ou **capturez l'image actuelle de la vidéo en 1 clic**.
-  - **Barre de progression en direct** lors de l'envoi d'une vidéo (jusqu'à 250 Mo).
+  - **Barre de progression en direct** lors de l'envoi d'une vidéo ou d'un fichier joint (jusqu'à 250 Mo).
 - **Compression automatique des images** : chaque image PNG ou JPEG envoyée est automatiquement redimensionnée (1600 px max), convertie en **WebP léger** et l'original lourd est supprimé pour économiser votre espace disque.
-- **Médiathèque complète** : aperçu des vidéos au survol et lecture en modale, filtres (*Images / Vidéos / Fichiers*) et **nettoyage des fichiers inutilisés** en un clic.
+- **Médiathèque complète** : aperçu des vidéos au survol et lecture en modale, filtres (*Images / Vidéos / Fichiers*), barre de progression d'envoi et **nettoyage des fichiers inutilisés** en un clic.
 
 ### Un site à votre image
 - **3 thèmes prêts à l'emploi** (*Éditorial Tech*, *Cyber Terminal*, *Minimal Épuré*), modes clair / sombre / auto et personnalisation fine (couleurs, fonds, style des cartes, largeur de lecture, prompt terminal personnalisable).

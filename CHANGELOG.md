@@ -2,12 +2,14 @@
 
 ## v1.1.0
 
-### Éditeur & Vidéos
+### Éditeur, Galeries & Vidéos
+- **Galeries photo modernisées** (rétrocompatibles avec les galeries Ghost existantes) : mise en page proportionnelle, modes **Mosaïque / Grille / Carrousel horizontal (Strip)**, **lightbox interactive** (flèches, clavier, swipe mobile, compteur et bandeau de miniatures) et éditeur complet (`/gallery`, `+ Photos`, suppression individuelle).
 - **Module `/video` complet** : glisser-déposer ou parcourir (MP4, WebM, MOV jusqu'à 250 Mo) et sélection depuis la médiathèque.
-- **Barre de progression en direct** lors de l'envoi d'une vidéo (dans l'éditeur et dans l'onglet Médias) avec pourcentage, Mo envoyés/total et annulation.
+- **Module `/fichier` complet** : modale dédiée (glisser-déposer, médiathèque, nom affiché), formats sûrs élargis (PDF, ZIP, 7Z, YAML, SH, DOCX, XLSX, EPUB…) et barre de progression en direct.
+- **Barre de progression en direct** lors de l'envoi d'une vidéo ou d'un fichier (éditeur et onglet Médias) avec pourcentage, taille envoyée/totale et annulation.
 - **Couverture / miniature vidéo (`poster`)** : import d'image, choix dans la médiathèque ou **capture directe de l'image en cours de lecture** en 1 clic.
-- **Lecteur vidéo modernisé** : barre de contrôles flottante en glassmorphism, tailles par vidéo (`S / M / L / XL`) et par défaut par thème, format `16:9` ou `Auto` (vertical) et **Mode Cinéma** (`T`).
-- **Menu `/` enrichi** : `/fichier` (téléchargement sécurisé), `/mediatheque`, `/tableau`, sortie facile des blocs HTML/code (`↵`, `Échap`, `Ctrl+Entrée`) et touche `Entrée` depuis le titre vers le texte.
+- **Lecteur vidéo cinéma** : barre de contrôles bord à bord avec dégradé fondu et curseur lumineux, tailles par vidéo (`S / M / L / XL`) et par défaut par thème, format `16:9` ou `Auto` (vertical) et **Mode Cinéma** (`T`).
+- **Menu `/` enrichi** : `/mediatheque`, `/tableau`, sortie facile des blocs HTML/code (`↵`, `Échap`, `Ctrl+Entrée`) et touche `Entrée` depuis le titre vers le texte.
 - **Sauvegarde automatique serveur** des brouillons, **historique des révisions** avec restauration et **duplication d'articles**.
 
 ### Médiathèque & Administration
