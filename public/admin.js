@@ -1602,10 +1602,10 @@ async function renderMedia(main, state = { q: '', page: 1, kind: 'all' }) {
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <input type="search" id="mediaSearchInput" class="input" style="width:220px;" placeholder="Rechercher un média..." value="${esc(state.q || '')}">
         <button type="button" class="btn" id="scanOrphansBtn">Nettoyer les orphelins</button>
-        <label class="btn btn-primary" style="cursor:pointer;">
+        <span class="btn btn-primary gp-file-trigger">
           + Téléverser (image, vidéo, fichier)
-          <input type="file" id="mediaUploadInput" class="hidden">
-        </label>
+          <input type="file" id="mediaUploadInput" class="gp-file-overlay-input">
+        </span>
       </div>
     </div>
 

@@ -1432,12 +1432,12 @@
       let chosenPoster = '';
 
       this._openModal('Insérer une vidéo', `
-        <label class="gp-video-dropzone" id="gpVidDrop" for="gpVidFileInput">
+        <div class="gp-video-dropzone gp-file-trigger" id="gpVidDrop">
           <div style="font-size:28px;line-height:1;">🎬</div>
           <strong id="gpVidFileLabel">Glissez une vidéo MP4 / WebM / MOV ici</strong>
           <span class="muted" style="font-size:12px;">ou cliquez pour parcourir (jusqu'à 250 Mo)</span>
-        </label>
-        <input type="file" id="gpVidFileInput" accept="video/*" class="hidden">
+          <input type="file" id="gpVidFileInput" accept="video/*" class="gp-file-overlay-input">
+        </div>
         <div style="display:flex;gap:8px;align-items:center;margin:12px 0;">
           <button type="button" class="btn btn-sm" id="gpVidPickLib">Choisir dans la médiathèque</button>
           <span class="muted" style="font-size:12px;" id="gpVidLibHint"></span>
@@ -1719,12 +1719,12 @@
       let chosenUrl = '';
 
       this._openModal('Joindre un fichier', `
-        <label class="gp-video-dropzone" id="gpFileDrop" for="gpFileInput">
+        <div class="gp-video-dropzone gp-file-trigger" id="gpFileDrop">
           <div style="font-size:26px;line-height:1;">📎</div>
           <strong id="gpFileLabel">Glissez un fichier ici (PDF, ZIP, YAML, SH, DOCX…)</strong>
           <span class="muted" style="font-size:12px;">ou cliquez pour parcourir (jusqu'à 250 Mo)</span>
-        </label>
-        <input type="file" id="gpFileInput" class="hidden">
+          <input type="file" id="gpFileInput" class="gp-file-overlay-input">
+        </div>
         <div style="display:flex;gap:8px;align-items:center;margin:12px 0;">
           <button type="button" class="btn btn-sm" id="gpFilePickLib">Choisir dans la médiathèque</button>
           <span class="muted" style="font-size:12px;" id="gpFileLibHint"></span>
@@ -1894,12 +1894,12 @@
     _openGalleryModal(targetBlock, existingFig = null) {
       const staged = [];
       this._openModal(existingFig ? 'Ajouter des photos à la galerie' : 'Créer une galerie d\'images', `
-        <label class="gp-video-dropzone" id="gpGalDrop" for="gpGalFiles">
+        <div class="gp-video-dropzone gp-file-trigger" id="gpGalDrop">
           <div style="font-size:26px;line-height:1;">🖼️</div>
           <strong>Glissez plusieurs images ici</strong>
           <span class="muted" style="font-size:12px;">ou cliquez pour sélectionner (optimisation WebP auto)</span>
-        </label>
-        <input type="file" id="gpGalFiles" accept="image/*" multiple class="hidden">
+          <input type="file" id="gpGalFiles" accept="image/*" multiple class="gp-file-overlay-input">
+        </div>
         <div style="display:flex;gap:8px;align-items:center;margin:12px 0;">
           <button type="button" class="btn btn-sm" id="gpGalPickLib">+ Choisir dans la médiathèque</button>
           <span class="muted" style="font-size:12px;" id="gpGalCount">0 image prête</span>
