@@ -3,17 +3,19 @@
 ## v1.1.0
 
 ### Éditeur, Galeries & Vidéos
+- **Séries d'articles** : regroupement de tutoriels multi-étapes (nom + numéro dans les paramètres), encadré automatique *Partie X sur Y* en haut/bas d'article et page dédiée `/series/:slug/`.
+- **Tuiles de téléchargement (`/fichier`) modernisées** : icône SVG et couleur automatiques selon le format (PDF, ZIP, YAML, SH, DOCX, CSV…), description et miniature personnalisée optionnelles, édition en ligne et barre de progression temps réel (jusqu'à 250 Mo).
+- **Blocs de code avec téléchargement direct** : bouton discret à côté de *Copier* pour télécharger le bloc avec son nom auto-détecté (`docker-compose.yml`, `script.sh`, `nginx.conf`…).
 - **Galeries photo modernisées** (rétrocompatibles avec les galeries Ghost existantes) : mise en page proportionnelle, modes **Mosaïque / Grille / Carrousel horizontal (Strip)**, **lightbox interactive** (flèches, clavier, swipe mobile, compteur et bandeau de miniatures) et éditeur complet (`/gallery`, `+ Photos`, suppression individuelle).
-- **Module `/video` complet** : glisser-déposer ou parcourir (MP4, WebM, MOV jusqu'à 250 Mo) et sélection depuis la médiathèque.
-- **Module `/fichier` complet** : modale dédiée (glisser-déposer, médiathèque, nom affiché), formats sûrs élargis (PDF, ZIP, 7Z, YAML, SH, DOCX, XLSX, EPUB…) et barre de progression en direct.
-- **Barre de progression en direct** lors de l'envoi d'une vidéo ou d'un fichier (éditeur et onglet Médias) avec pourcentage, taille envoyée/totale et annulation.
+- **Module `/video` complet** : glisser-déposer ou parcourir (MP4, WebM, MOV jusqu'à 250 Mo), sélection depuis la médiathèque et barre de progression en direct.
 - **Couverture / miniature vidéo (`poster`)** : import d'image, choix dans la médiathèque ou **capture directe de l'image en cours de lecture** en 1 clic.
 - **Lecteur vidéo cinéma** : barre de contrôles bord à bord avec dégradé fondu et curseur lumineux, tailles par vidéo (`S / M / L / XL`) et par défaut par thème, format `16:9` ou `Auto` (vertical) et **Mode Cinéma** (`T`).
 - **Menu `/` enrichi** : `/mediatheque`, `/tableau`, sortie facile des blocs HTML/code (`↵`, `Échap`, `Ctrl+Entrée`) et touche `Entrée` depuis le titre vers le texte.
 - **Sauvegarde automatique serveur** des brouillons, **historique des révisions** avec restauration et **duplication d'articles**.
 
 ### Médiathèque & Administration
-- **Aperçu des vidéos** dans l'onglet Médias et la Médiathèque (vignette, lecture muette au survol, modale de lecture au clic) + badges pour les fichiers joints + filtres (*Tous / Images / Vidéos / Fichiers*).
+- **Médiathèque enrichie** : envoi par clic, **glisser-déposer ou `Ctrl+V`** avec barre de progression, aperçu des vidéos (vignette, survol, modale centrée), badges de fichiers et filtres (*Tous / Images / Vidéos / Fichiers*).
+- **3 articles similaires garantis** en bas de chaque article et **cadrage automatique des images de couverture** (hauteur max 440 px PC / 280 px mobile).
 - **Nettoyage des médias orphelins** (détection et suppression sélective des fichiers inutilisés sur le disque).
 - **Tri et actions en lot** sur les articles (publier, brouillon, supprimer), **gestion des auteurs** (`/author/:slug/`), éditeur de pied de page et interface d'administration sobre.
 - **Conservation fiable de la position de scroll au F5** partout (site public, articles, administration et paramètres).

@@ -8,7 +8,8 @@ Il est pensé pour être simple à installer, agréable à utiliser au quotidien
 ## Ce que BelgiPress sait faire
 
 ### Écrire et publier facilement
-- **Éditeur visuel fluide** avec menu rapide `/` : insérez en un instant une image, une **galerie photo**, une **vidéo**, un **fichier joint** (PDF, ZIP, YAML, SH, DOCX… avec barre de progression), un **tableau**, un bloc de code, un encadré, un accordéon, un bouton ou un lien GitHub.
+- **Éditeur visuel fluide** avec menu rapide `/` : insérez en un instant une image, une **galerie photo**, une **vidéo**, une **tuile de téléchargement moderne** (PDF, ZIP, YAML, SH, DOCX… avec icône automatique selon le format, description et image optionnelles, barre de progression), un **tableau**, un bloc de code, un encadré, un accordéon, un bouton ou un lien GitHub.
+- **Séries d'articles** : regroupez vos tutoriels en plusieurs parties (*« Partie 2 sur 4 »*) avec un sommaire de série automatique en haut et en bas de chaque article et une page dédiée `/series/<nom>/`.
 - **Sauvegarde automatique** des brouillons sur le serveur + **historique des révisions** pour revenir à une version précédente en un clic.
 - **Duplication d'articles**, publication programmée, champs SEO personnalisables et aperçu avant publication.
 
@@ -21,12 +22,12 @@ Il est pensé pour être simple à installer, agréable à utiliser au quotidien
   - **Couverture / miniature au choix** : importez une image, piochez dans la médiathèque ou **capturez l'image actuelle de la vidéo en 1 clic**.
   - **Barre de progression en direct** lors de l'envoi d'une vidéo ou d'un fichier joint (jusqu'à 250 Mo).
 - **Compression automatique des images** : chaque image PNG ou JPEG envoyée est automatiquement redimensionnée (1600 px max), convertie en **WebP léger** et l'original lourd est supprimé pour économiser votre espace disque.
-- **Médiathèque complète** : aperçu des vidéos au survol et lecture en modale, filtres (*Images / Vidéos / Fichiers*), barre de progression d'envoi et **nettoyage des fichiers inutilisés** en un clic.
+- **Médiathèque complète** : envoi par clic, **glisser-déposer ou `Ctrl+V`** avec barre de progression, aperçu des vidéos au survol et lecture en modale, filtres (*Images / Vidéos / Fichiers*) et **nettoyage des fichiers inutilisés** en un clic.
 
 ### Un site à votre image
 - **3 thèmes prêts à l'emploi** (*Éditorial Tech*, *Cyber Terminal*, *Minimal Épuré*), modes clair / sombre / auto et personnalisation fine (couleurs, fonds, style des cartes, largeur de lecture, prompt terminal personnalisable).
 - **Carrousel *À la une*** activable ou non pour chaque thème, aussi bien en grille qu'en liste éditoriale.
-- **Confort de lecture** : recherche instantanée (`Ctrl+K`) plein texte, sommaire automatique, blocs de code colorés avec copie en 1 clic, zoom sur les images, boutons de partage, flux RSS global et par tag, et commentaires optionnels (*Giscus*, *Cusdis* ou *Remark42*).
+- **Confort de lecture** : recherche instantanée (`Ctrl+K`) plein texte, sommaire automatique, **blocs de code colorés avec copie et téléchargement direct en 1 clic** (`docker-compose.yml`, `script.sh`…), **articles similaires** en bas de page, zoom sur les images, boutons de partage, flux RSS global et par tag, et commentaires optionnels (*Giscus*, *Cusdis* ou *Remark42*).
 - **Gestion complète** : tri et actions groupées sur les articles, profils d'auteurs avec pages dédiées, éditeur de menu et de pied de page, redirections `301`/`302` et compteur de vues respectueux de la vie privée (sans cookies).
 
 ### Migration Ghost & Sauvegarde
